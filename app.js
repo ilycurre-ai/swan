@@ -45,7 +45,7 @@ async function call(who, a, key) {
   let res, j;
   try { res = await fetch(`${CFG.api || ''}/api/${who}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (who === 'owner' ? key : uid) }, body: JSON.stringify(a), signal: AbortSignal.timeout?.(20000) }); j = await res.json(); }
   catch { const e = new Error('ما فيه اتصال، تأكد من الإنترنت وجرب مرة ثانية'); e.net = true; throw e; }
-  if (!res.ok) { const e = new Error(j.error || 'صار خطأ، جرب مرة ثانية'); e.user = true; e.code = res.status; throw e; }
+  if (!res.ok) { const e = new Error(j.error || 'صار خطأ، جرب مرة ثانية'); e.user = true; e.code = res.status; e.sent = j.sent; throw e; }
   return j;
 }
 const src = u => esc(u.startsWith('/') ? (CFG.api || '') + u : u);
@@ -55,6 +55,7 @@ let acts = 0;
 async function act(a) { acts++; try { const r = await call('customer', a); take(r.view); return r; } finally { acts++; } }
 function take(v) {
   const was = V; V = v; off = false;
+  if (was?.me.tel && !V.me.tel) { L = { cart: L.cart.filter(l => !l.g), how: 'in', wait: 0, pay: 'later', f: {} }; keep(); }      // signed out elsewhere: this phone forgets the name and address too
   if (!demo) V.items = V.items.filter(C.sells);
   const mine = L.key && V.orders.find(o => o.key === L.key);         // it did reach the shop, only the answer got lost
   if (mine?.st === 'no' && mine.by === 'time') { delete L.key; delete L.tried; keep(); say('انتهى وقت الدفع، وسلتك باقية. أرسلها من جديد', true); }
@@ -102,7 +103,7 @@ function progress() {
 const how = () => `<div class="seg" role="group" aria-label="طريقة الاستلام">${Object.keys(HOW).filter(h => h !== 'go' || V.shop.delivery).map(h => `<button data-a="how" data-v="${h}" aria-pressed="${L.how === h}">${HOW[h]}</button>`).join('')}</div>`;
 const order = id => V.orders.find(o => o.id === +id), HAS = navigator.userAgent;
 // Ways to pay now, by what this phone has. All of them finish on the payment company's page.
-const ways = () => !V.shop.online ? [] : [V.shop.apay && /iPhone|iPad|Mac/.test(HAS) && { k: 'apple', n: 'Apple Pay', d: 'تأكد ببصمتك أو وجهك' }, V.shop.gpay && /Android/.test(HAS) && { k: 'google', n: 'Google Pay', d: 'ببطاقتك المحفوظة في جوالك' }, { k: 'online', n: 'مدى أو بطاقة', d: 'مدى، فيزا، ماستركارد' }].filter(Boolean);
+const ways = () => !V.shop.online ? [] : [V.shop.apay && (/iPhone|iPad/.test(HAS) || /Mac/.test(HAS) && window.ApplePaySession) && { k: 'apple', n: 'Apple Pay', d: 'تأكد ببصمتك أو وجهك' }, V.shop.gpay && /Android/.test(HAS) && { k: 'google', n: 'Google Pay', d: 'ببطاقتك المحفوظة في جوالك' }, { k: 'online', n: 'مدى أو بطاقة', d: 'مدى، فيزا، ماستركارد' }].filter(Boolean);
 const way = () => ways().find(w => w.k === L.pay) || ways()[0];
 const pick = (k, n, d, on, x = '') => `<label class="pick"><input type="radio" name="pay" id="pay-${k}" data-p="${k}" ${x} ${on ? 'checked' : ''}><span>${n}<small>${d}</small></span></label>`;
 const purse = () => V.shop.wallet || V.me.bal > 0;
@@ -181,11 +182,11 @@ const S = {
     const bad = err ? `<p class="err" id="fe" role="alert">${esc(err.t)}</p>` : '', inv = err ? 'aria-invalid="true" aria-describedby="fe"' : '';
     if (!V.shop.login || V.me.tel) return S.me();
     if (!otp) return `${top('تسجيل الدخول', 'me')}<p class="soft">نرسل لك رمز برسالة نصية، وما تحتاج كلمة مرور.</p><label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20" data-enter="code" ${inv}></label>${bad}<button class="btn" style="margin-top:20px" data-a="code">أرسل الرمز</button>`;
-    return `${top('اكتب الرمز', 'me')}<p class="soft">أرسلنا رمز من 6 أرقام إلى <bdi dir="ltr">${esc(otp.tel)}</bdi>.</p>${demo ? '<p class="warn">نسخة تجربة وما ترسل رسائل. الرمز <b dir="ltr">123456</b></p>' : ''}<label class="f"><span>الرمز</span><input id="otp" value="${esc(otp.v)}" inputmode="numeric" autocomplete="one-time-code" dir="ltr" style="text-align:center;font-size:24px;letter-spacing:.3em" maxlength="6" data-enter="login" ${inv}></label>${bad}<button class="btn" style="margin-top:20px" data-a="login">دخول</button><button class="link" data-a="code">أرسل رمز ثاني</button> <button class="link" style="margin-inline-start:16px" data-a="retel">غيّر الرقم</button>`;
+    return `${top('اكتب الرمز', 'me')}<p class="soft">أرسلنا رمز من 6 أرقام إلى <bdi dir="ltr">${esc(otp.tel)}</bdi>.</p>${demo ? '<p class="warn">نسخة تجربة وما ترسل رسائل. الرمز <b dir="ltr">123456</b></p>' : ''}<label class="f"><span>الرمز</span><input id="otp" value="${esc(otp.v)}" inputmode="numeric" autocomplete="one-time-code" dir="ltr" style="text-align:center;font-size:24px;letter-spacing:.3em" maxlength="12" data-enter="login" ${inv}></label>${bad}<button class="btn" style="margin-top:20px" data-a="login">دخول</button><button class="link" data-a="code">أرسل رمز ثاني</button> <button class="link" style="margin-inline-start:16px" data-a="retel">غيّر الرقم</button>`;
   },
   me() {
     const tel = V.me.tel, phone = tel ? `<p style="margin-top:16px">رقمك <bdi dir="ltr">${esc(tel)}</bdi> <button class="link" style="margin-inline-start:12px" data-a="logout">تسجيل الخروج</button></p>` : '';
-    return `<h1>حسابي</h1>${!tel && V.shop.login ? '<div class="warn"><b>سجل دخولك برقم جوالك</b><p>تبقى طلباتك ونقاطك ورصيدك لك، حتى لو غيرت جوالك.</p><button class="btn" style="margin-top:12px" data-a="tologin">سجل دخولك</button></div>' : ''}${phone}<section style="margin-top:12px"><label class="f"><span>الاسم</span><input id="f-name" data-f="name" value="${esc(L.f.name)}" autocomplete="name" maxlength="40"></label>${err?.k === 'name' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}${tel ? '' : `<label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"></label>${err?.k === 'phone' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}`}<button class="btn" style="margin-top:18px" data-a="profile">احفظ</button></section>
+    return `<h1>حسابي</h1>${!tel && V.shop.login ? `<div class="warn"><b>سجل دخولك برقم جوالك</b><p>تبقى طلباتك ونقاطك${purse() ? ' ورصيدك' : ''} لك، حتى لو غيرت جوالك.</p><button class="btn" style="margin-top:12px" data-a="tologin">سجل دخولك</button></div>` : ''}${phone}<section style="margin-top:12px"><label class="f"><span>الاسم</span><input id="f-name" data-f="name" value="${esc(L.f.name)}" autocomplete="name" maxlength="40"></label>${err?.k === 'name' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}${tel ? '' : `<label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"></label>${err?.k === 'phone' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}`}<button class="btn" style="margin-top:18px" data-a="profile">احفظ</button></section>
     ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<section><h2>طلباتك</h2>${V.orders.some(o => o.how !== 'top') ? `<div class="list">${V.orders.filter(o => o.how !== 'top').map(o => `<a href="#track-${o.id}"><span>${esc(o.lines.map(l => l.n).join('، '))}<br><span class="sm soft">رقم ${o.id}، ${new Date(o.at).toLocaleDateString('ar-SA-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long' })}، ${ST[o.st]}</span></span><span style="white-space:nowrap">${sar(o.total)}</span></a>`).join('')}</div>` : '<p class="soft">أول طلب لك بيظهر هنا.</p>'}</section>
     <section class="list"><h2>المساعدة</h2>${V.shop.phone ? `<a href="tel:${V.shop.phone}"><span>اتصل بالمحل</span><span dir="ltr">${V.shop.phone}</span></a>` : ''}<a href="${map()}" target="_blank" rel="noopener"><span>موقع المحل</span><span class="sm soft">${address()}</span></a><a href="#privacy"><span>سياسة الخصوصية</span>${ico('go')}</a><button data-a="forget"><span style="color:var(--bad)">احذف حسابي وبياناتي</span></button></section>`;
   },
@@ -267,9 +268,10 @@ const A = {
   async arrive(b) { await act({ do: 'arrive', id: +b.dataset.id }); draw(); },
   async cancel(b) { if (await ask(order(b.dataset.id)?.how === 'top' ? 'تلغي الشحن؟' : 'تلغي الطلب؟', order(b.dataset.id)?.how === 'top' ? 'ما ينسحب منك شي.' : order(b.dataset.id)?.paid ? 'يرجع لك المبلغ كامل.' : 'ما راح يتجهز طلبك.', 'نعم، ألغه')) { await act({ do: 'cancel', id: +b.dataset.id }); go('track-' + b.dataset.id); draw(); } },
   tologin() { after = route()[0] === 'wallet' ? 'wallet' : 'me'; otp = null; go('login'); },
-  async code() { err = null; const tel = otp?.tel || L.f.phone; try { await act({ do: 'code', phone: tel }); otp = { tel: C.phone(tel), v: '' }; draw(); $('#otp')?.focus(); say('أرسلنا الرمز'); } catch (e) { fail(e); } },
+  async code() { err = null; const tel = otp?.tel || L.f.phone; try { await act({ do: 'code', phone: tel }); otp = { tel: C.phone(tel), v: '' }; draw(); $('#otp')?.focus(); say('أرسلنا الرمز'); } catch (e) { if (e.sent) otp ||= { tel: C.phone(tel), v: '' }; fail(e); $('#otp')?.focus(); } },
   retel() { otp = null; err = null; draw(); },
-  async login() { err = null; try { await act({ do: 'login', phone: otp.tel, code: otp.v }); L.f.phone = V.me.tel; if (!L.f.name) L.f.name = V.me.name; keep(); otp = null; const h = after; after = 'me'; go(h); say('سجلت دخولك'); } catch (e) { fail(e); $('#otp')?.focus(); } },
+  async login() { err = null; try { await act({ do: 'login', phone: otp.tel, code: otp.v }).catch(async e => { await look(); if (V.me.tel !== otp.tel) throw e; });      // it may have worked and only the answer got lost
+      L.f.phone = V.me.tel; if (!L.f.name) L.f.name = V.me.name; keep(); otp = null; const h = after; after = 'me'; go(h); say('سجلت دخولك'); } catch (e) { if (!e.net) otp.v = ''; fail(e); $('#otp')?.focus(); } },
   async logout() { if (!await ask('تسجل خروجك؟', 'حسابك يبقى محفوظ، وترجع له برقم جوالك.', 'تسجيل الخروج')) return; await act({ do: 'logout' }); L = { cart: L.cart.filter(l => !l.g), how: 'in', wait: 0, pay: 'later', f: {} }; keep(); uid = fresh(); V = null; await look(); go('me'); say('سجلت خروجك'); },
   async profile() { err = null; try { await act({ do: 'profile', name: L.f.name, phone: L.f.phone }); L.f.phone = V.me.phone; keep(); draw(); say('حفظنا بياناتك'); } catch (e) { fail(e); } },
   async topup() {
