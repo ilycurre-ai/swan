@@ -64,6 +64,7 @@ const V = {
   }
 };
 function draw(id, quiet) {
+  if (quiet && Swan.flow.wait) return;
   const t = till() ? (id === 'stock' ? id : 'orders') : id === 'edit' ? (E ? 'edit' : 'menu') : V[id] && id !== 'stock' ? id : 'home', head = till() ? 'الكاشير' : 'لوحة المالك';
   where = t;
   if (!demo && !key) { if (quiet && document.querySelector('#k')) return; m.innerHTML = T.html(`<div class="row"><h1>${head}</h1>${till() ? T.button('data-s') : ''}</div><form data-login style="max-width:420px"><label class="f"><span>رمز الدخول</span><input id="k" type="password" autocomplete="current-password"></label><p class="err" role="alert">${esc(wrong)}</p><button class="btn" style="margin-top:16px">دخول</button></form>`); last = ''; return; }

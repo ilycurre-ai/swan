@@ -95,7 +95,7 @@ const shut = () => V.shop.open ? '' : `<p class="warn"><b>المحل مقفل ا
 
 /* ---- screens ---- */
 const top = (t, to) => `<div class="top"><a class="back" href="#${to}" aria-label="رجوع">${ico('back')}</a><h1>${t}</h1></div>`;
-const tile = i => `<div class="item"><a href="#item-${esc(i.id)}"><span class="pic">${pic(i)}</span><span class="n">${esc(i.n)}</span><span class="p">${i.p ? sar(i.p) : 'السعر ينضاف قريب'}</span></a>${i.p ? `<button class="plus" data-a="quick" data-id="${esc(i.id)}" aria-label="أضف ${esc(i.n)}">${ico('plus')}</button>` : ''}</div>`;
+const tile = i => `<div class="item"><a href="#item-${esc(i.id)}"><span class="pic" data-pic="${esc(i.id)}">${pic(i)}</span><span class="n">${esc(i.n)}</span><span class="p">${i.p ? sar(i.p) : 'السعر ينضاف قريب'}</span></a>${i.p ? `<button class="plus" data-a="quick" data-id="${esc(i.id)}" aria-label="أضف ${esc(i.n)}">${ico('plus')}</button>` : ''}</div>`;
 const cats = () => [...new Set(V.items.map(i => i.c))];
 const gifts = () => V.items.filter(i => C.sells(i) && i.r > 0).sort((a, b) => a.r - b.r);
 function progress() {
@@ -177,7 +177,7 @@ const S = {
   },
   rewards() {
     const free = V.me.pts - spent();
-    return `<h1>مكافآتك</h1><div class="pts">${progress()}</div><section><h2>استبدل نقاطك</h2>${gifts().map(i => `<div class="line"><span class="pic">${pic(i)}</span><div><h3>${esc(i.n)}</h3><span class="sm soft">${pts(i.r)}</span></div>${free >= i.r ? `<button class="btn small" data-a="gift" data-id="${esc(i.id)}">أضفها</button>` : `<span class="sm soft">باقي ${i.r - free}</span>`}</div>`).join('') || '<p class="soft">ما فيه مكافآت حالياً.</p>'}</section>
+    return `<h1>مكافآتك</h1><div class="pts">${progress()}</div><section><h2>استبدل نقاطك</h2>${gifts().map(i => `<div class="line"><span class="pic" data-pic="${esc(i.id)}">${pic(i)}</span><div><h3>${esc(i.n)}</h3><span class="sm soft">${pts(i.r)}</span></div>${free >= i.r ? `<button class="btn small" data-a="gift" data-id="${esc(i.id)}">أضفها</button>` : `<span class="sm soft">باقي ${i.r - free}</span>`}</div>`).join('') || '<p class="soft">ما فيه مكافآت حالياً.</p>'}</section>
     <section><h2>كيف تكسب؟</h2><p class="soft">لكل صنف نقاط مكتوبة في صفحته، وتنضاف لك بعد ما تستلم طلبك. النقاط لطلباتك هنا بس، وما لها قيمة نقدية.</p></section>`;
   },
   login() {
@@ -209,6 +209,7 @@ function tabs() {
   $('#tabs').innerHTML = T.html([['home', 'الرئيسية', 'home'], ['order', 'اطلب', 'order'], ['rewards', 'المكافآت', 'gift'], ['me', 'حسابي', 'me']].map(([h, n, i]) => `<a href="#${h}" ${cur === h ? 'aria-current="page"' : ''}>${ico(i)}${n}</a>`).join(''));
 }
 function draw(quiet) {
+  if (quiet && (flow.wait || page(route()) !== page(was))) return;                        // the page change about to run draws this too
   const [r, id] = route(), m = $('#app');
   T.page(); $('#off').hidden = !off || !V || staff();
   if (demo) { const h = T.html(`<div><span>نسخة تجربة</span><span class="seg"><button data-a="to" data-v="home" aria-pressed="${!staff()}">الزبون</button><button data-a="to" data-v="cashier" aria-pressed="${r === 'cashier'}">الكاشير</button><button data-a="to" data-v="shop" aria-pressed="${r === 'shop'}">المالك</button></span></div>`); if ($('#trial').innerHTML !== h) $('#trial').innerHTML = h; }
@@ -227,7 +228,34 @@ function draw(quiet) {
     }
   }
   bar(); spy();
-  if (draw.key !== key) { draw.at = Date.now(); if (Date.now() - (say.at || 0) > 300) $('#msg').textContent = ''; const t = m.querySelector('h1'); document.title = r === 'home' || !t ? T.tr('سوان') : t.textContent + (T.on() ? ', Swan' : '، سوان'); const first = draw.key === undefined; draw.key = key; scrollTo({ top: 0, behavior: 'instant' }); if (!first) m.focus({ preventScroll: true }); }
+  if (draw.key !== key) { draw.at = Date.now(); if (Date.now() - (say.at || 0) > 300) $('#msg').textContent = ''; const t = m.querySelector('h1'); document.title = r === 'home' || !t ? T.tr('سوان') : t.textContent + (T.on() ? ', Swan' : '، سوان'); const first = draw.key === undefined; draw.key = key; scrollTo({ top: draw.y || 0, behavior: 'instant' }); if (!first) m.focus({ preventScroll: true }); }
+}
+// Moving between pages: deeper pages slide in, going back slides out, a product's photo grows out of its circle, tabs fade.
+const DEEP = { item: 1, gift: 1, wallet: 1, privacy: 1, cart: 2, login: 3, pay: 4, track: 5 }, calm = matchMedia('(prefers-reduced-motion:reduce)'), page = r => r.join('-'), spot = {}, from = {};
+function flow(kind, run, id) {
+  if (calm.matches || document.hidden) return run();
+  if (!document.startViewTransition) { run(); if (kind !== 'soft') $('#app').animate?.([{ opacity: 0 }, { opacity: 1 }], 260); return; }          // older phones: a plain fade
+  const root = document.documentElement, wipe = () => document.querySelectorAll('.big, .pic').forEach(e => { e.style.viewTransitionName = ''; }), name = () => {
+    wipe(); const e = id && [...document.querySelectorAll('.big, [data-pic]')].find(e => { const b = e.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && (e.matches('.big') || e.dataset.pic === id); });
+    if (e) e.style.viewTransitionName = 'photo'; return e;
+  };
+  root.dataset.go = kind; name(); flow.wait = (flow.wait || 0) + 1;
+  const t = flow.t = document.startViewTransition(async () => { flow.wait--; run(); await Promise.race([name()?.querySelector('img')?.decode().catch(() => {}), new Promise(r => setTimeout(r, 150))]); });
+  t.ready.catch(() => {}); t.finished.catch(() => {}).then(() => { if (flow.t === t) { delete root.dataset.go; wipe(); } });
+}
+addEventListener('pointerdown', () => flow.t?.skipTransition(), true);          // the browser ignores taps while pages move, so a finger down finishes the move first
+addEventListener('click', e => {
+  if (flow.wait) { e.preventDefault(); e.stopPropagation(); }          // the page is about to be swapped: its buttons are done
+  else if (e.target === document.documentElement && e.detail) document.elementFromPoint(e.clientX, e.clientY)?.closest('a, button, input, label')?.click();          // a mouse press aimed before the move ended
+}, true);
+let was = route(), swiped = false;
+function move() {
+  const old = was, now = was = route(), a = page(old), b = page(now), d = (DEEP[now[0]] || 0) - (DEEP[old[0]] || 0), zoom = [old, now].find(r => ['item', 'gift'].includes(r[0])), shop = r => ['shop', 'cashier'].includes(r[0]);
+  const rows = () => [...document.querySelectorAll('.scroll')];
+  spot[a] = { y: scrollY, x: rows().map(e => e.scrollLeft) }; if (d > 0) from[b] = a;
+  const run = () => { const s = d < 0 && from[a] === b && spot[b]; draw.y = s ? s.y : 0; draw(); draw.y = 0; if (s) rows().forEach((e, i) => { e.scrollLeft = s.x[i] || 0; }); };
+  if (swiped || draw.key === undefined || shop(old) && shop(now)) { swiped = false; return run(); }
+  flow(!d || shop(old) || shop(now) ? 'fade' : zoom ? d > 0 ? 'open' : 'close' : innerWidth > 700 ? 'fade' : d > 0 ? 'push' : 'pop', run, zoom?.[1]);
 }
 function spy() { if (route()[0] !== 'order' || spy.hold > Date.now()) return; const b = [...document.querySelectorAll('.cats button')]; let k = 0; document.querySelectorAll('[data-cat]').forEach((s, i) => { if (s.getBoundingClientRect().top < 190) k = i; }); if (innerHeight + scrollY >= document.body.scrollHeight - 4) k = b.length - 1; mark(b, k); }
 function mark(b, k) { b.forEach((e, i) => { if ((e.getAttribute('aria-current') === 'true') === (i === k)) return; i === k ? e.setAttribute('aria-current', 'true') : e.removeAttribute('aria-current'); if (i === k) { const p = e.parentNode; p.scrollTo({ left: e.offsetLeft - p.clientWidth / 2 + e.offsetWidth / 2, behavior: 'instant' }); } }); }
@@ -243,7 +271,7 @@ async function openPay(id, url) {
 }
 const A = {
   retry: () => look(), lang() { T.flip(); draw(); $('#msg').textContent = ''; if (staff()) return; document.title = T.on() ? 'Swan' : 'سوان'; document.querySelector('[data-a=lang]')?.focus({ preventScroll: true }); }, to: b => go(b.dataset.v), back(b, e) { if (history.length > 1 && A.back.ok) { e.preventDefault(); history.back(); } },
-  how(b) { L.how = b.dataset.v; err = null; keep(); draw(); },
+  how(b) { L.how = b.dataset.v; err = null; keep(); flow('soft', draw); },
   cat(b) { const k = +b.dataset.v; spy.hold = Date.now() + 700; mark([...document.querySelectorAll('.cats button')], k); $(`[data-cat="${k}"]`).scrollIntoView(); },
   quick(b) { const i = item(b.dataset.id); if (i.o) return go('item-' + i.id); add(i.id, 1, []); say(`أضفنا ${i.n}`); bar(); },
   pq(b) { P.q = Math.max(1, Math.min(20, P.q + +b.dataset.v)); draw(); },
@@ -304,12 +332,13 @@ const flush = () => setTimeout(() => { if (late && !hold.down && !staff()) { lat
 document.addEventListener('focusout', flush);
 for (const n of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(n, () => { hold.down = n === 'pointerdown'; if (!hold.down) flush(); }, true);
 addEventListener('scroll', spy, { passive: true });
-addEventListener('hashchange', () => { A.back.ok = true; err = null; if (route()[0] !== 'item') P = null; draw(); });
+addEventListener('hashchange', () => { A.back.ok = true; err = null; if (route()[0] !== 'item') P = null; move(); });
+history.scrollRestoration = 'manual'; addEventListener('popstate', e => { swiped = !!e.hasUAVisualTransition; });          // the phone's own back swipe already moved the page
 addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-lang') { T.read(); return draw(); } if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && !staff()) look(); });
 let timer; const soon = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden && !staff()) await look(); soon(); }, off || V && live().length ? 5000 : 30000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !staff()) look(); });
 return {
   hold, src, text, start() { if (demo) { $('#trial').hidden = false; document.body.classList.add('trial'); const r = () => document.body.style.setProperty('--trial', $('#trial').offsetHeight + 'px'); draw(); r(); addEventListener('resize', r); } N?.App?.addListener?.('backButton', e => $('#ask').open ? $('#ask').close() : e.canGoBack ? history.back() : N.App.exitApp()); N?.Browser?.addListener?.('browserFinished', () => look()); if (staff()) draw(); look().then(soon); },
-  call, esc, sar, plain, pts, pic, say, ask, look, draw, get, put, demo, ST, HOW
+  call, esc, sar, plain, pts, pic, say, ask, look, draw, flow, get, put, demo, ST, HOW
 };
 })();
