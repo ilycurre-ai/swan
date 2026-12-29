@@ -19,9 +19,9 @@ async function load() { if (!demo && !key) return; const n = ++sent, k = key; tr
 const plate = o => T.on() ? C.platin(o.plate) : o.plate;
 const card = o => `<article class="o ${o.st === 'new' ? 'new' : ''} ${o.here && C.live(o) ? 'here' : ''}">${o.here && C.live(o) ? `<div class="here1">الزبون وصل عند المحل ${time(o.here)}</div>` : ''}
 <div class="row"><span class="big1">رقم ${o.id}</span><span class="sm soft">${time(o.at)}</span></div><b>${HOW[o.how]}${o.wait ? `، بعد ${o.wait} دقيقة` : ''}</b>
-${o.plate ? `<p style="margin-top:8px"><span class="plate"><span>${esc(plate(o).split(' ')[0])}</span><span dir="auto">${esc(plate(o).split(' ').slice(1).join(' '))}</span></span> ${esc(o.car)}</p>` : ''}${o.addr ? `<p>${esc(o.addr)}</p>` : ''}${o.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${+o.lat},${+o.lng}">افتح الموقع</a>` : ''}
+${o.plate ? `<p style="margin-top:8px"><span class="plate"><span>${esc(plate(o).split(' ')[0])}</span><span dir="auto">${esc(plate(o).split(' ').slice(1).join(' '))}</span></span> ${T.raw(o.car)}</p>` : ''}${o.addr ? `<p>${T.raw(o.addr)}</p>` : ''}${o.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${+o.lat},${+o.lng}">افتح الموقع</a>` : ''}
 <ul>${o.lines.map(l => `<li><b>${l.q} × <bdi>${esc(l.n)}</bdi></b>${l.g ? ' (مكافأة)' : ''}${l.o.length ? `<br><span class="soft">${esc(l.o.join('، '))}</span>` : ''}</li>`).join('')}</ul>
-${o.note ? `<p class="warn" style="margin:0 0 10px">${esc(o.note)}</p>` : ''}${o.name ? `<p>${esc(o.name)} <a class="link" href="tel:${esc(o.phone)}" dir="ltr">${esc(o.phone)}</a></p>` : ''}
+${o.note ? `<p class="warn" style="margin:0 0 10px">${T.raw(o.note)}</p>` : ''}${o.name ? `<p>${T.raw(o.name)} <a class="link" href="tel:${esc(o.phone)}" dir="ltr">${esc(o.phone)}</a></p>` : ''}
 <div class="row" style="margin:6px 0 12px"><b>${plain(o.total)}</b><span class="sm">${o.pay === 'wallet' ? 'مدفوع من المحفظة' : o.paid ? 'مدفوع' : o.total ? 'يدفع عند الاستلام' : 'بدون دفع'}</span></div>
 ${C.live(o) ? `<button class="btn" data-s="next" data-id="${o.id}" data-from="${o.st}">${o.st === 'make' && o.how === 'go' ? 'طلع للتوصيل' : NEXT[o.st]}</button><button class="link" data-s="no" data-id="${o.id}">ألغ الطلب</button>` : `<span class="soft">${o.st === 'no' ? 'ملغي' : 'تم التسليم'}</span>`}
 ${o.st !== 'new' && Date.now() - (o[o.st] || 0) < C.UNDO ? ` <button class="link" data-s="back" data-id="${o.id}" data-from="${o.st}">تراجع عن آخر خطوة</button>` : ''}
@@ -76,7 +76,7 @@ function draw(id, quiet) {
 }
 const one = id => B.items.find(i => i.id === id);
 const A = {
-  lang() { T.flip(); last = ''; Swan.draw(); },
+  lang() { T.flip(); last = ''; Swan.draw(); m.querySelector('[data-s=lang]')?.focus(); },
   tab(b) { location.hash = (till() ? 'cashier-' : 'shop-') + b.dataset.v; }, reload() { wrong = ''; m.innerHTML = ''; draw(where); },
   sound() { last = ''; draw(where); }, async next(b) { if (Date.now() - (hit.at || 0) < 450) return; hit.at = Date.now(); if (Date.now() - (hit[b.dataset.id] || 0) < 700) return; hit[b.dataset.id] = Date.now(); await act({ do: 'next', id: +b.dataset.id, from: b.dataset.from }); draw(where); },
   async no(b) { const o = B.orders.find(o => o.id === +b.dataset.id); if (await ask(`تلغي طلب رقم ${o.id}؟`, o.paid ? 'الزبون دفع، والمبلغ يرجع له كامل.' : 'الزبون يشوف إن المحل اعتذر.', 'ألغ الطلب')) { await act({ do: 'no', id: o.id }); draw(where); } },
