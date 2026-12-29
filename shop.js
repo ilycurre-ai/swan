@@ -4,7 +4,7 @@ window.Shop = (() => {
 const { call, esc, plain, pts, pic, hold, src, text, say, ask, get, put, demo, look } = Swan, C = window.Core, m = document.querySelector('#app');
 let key = get('swan-key', ''), B = null, E = null, last = '', where = '', known = null, busy = false, beep = null, late = false, wrong = '', D = {};
 const nItems = n => n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n % 100 > 2 && n % 100 < 11 ? `${n} أصناف` : `${n} صنف`, nOrders = n => n === 1 ? 'طلب واحد' : n === 2 ? 'طلبين' : n % 100 > 2 && n % 100 < 11 ? `${n} طلبات` : `${n} طلب`, here = () => location.hash.startsWith('#shop');
-const NEXT = { new: 'ابدأ التجهيز', make: 'جاهز', ready: 'سلمته', road: 'وصل للزبون' }, HOW = { in: 'يستلم من المحل', car: 'لسيارته', go: 'توصيل' };
+const NEXT = { new: 'ابدأ التجهيز', make: 'جاهز', ready: 'سلمته', road: 'وصل للزبون' }, HOW = { in: 'يستلم من المحل', car: 'لسيارته', go: 'توصيل', top: 'شحن محفظة' };
 const time = t => new Date(t).toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
 const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'checkbox' || document.querySelector('dialog[open]');
 async function act(a) { const r = await call('owner', a, key); take(r.view); return r; }
@@ -19,14 +19,14 @@ const card = o => `<article class="o ${o.st === 'new' ? 'new' : ''} ${o.here && 
 ${o.plate ? `<p style="margin-top:8px"><span class="plate"><span>${esc(o.plate.split(' ')[0])}</span><span>${esc(o.plate.split(' ').slice(1).join(' '))}</span></span> ${esc(o.car)}</p>` : ''}${o.addr ? `<p>${esc(o.addr)}</p>` : ''}${o.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${+o.lat},${+o.lng}">افتح الموقع</a>` : ''}
 <ul>${o.lines.map(l => `<li><b>${l.q} × <bdi>${esc(l.n)}</bdi></b>${l.g ? ' (مكافأة)' : ''}${l.o.length ? `<br><span class="soft">${esc(l.o.join('، '))}</span>` : ''}</li>`).join('')}</ul>
 ${o.note ? `<p class="warn" style="margin:0 0 10px">${esc(o.note)}</p>` : ''}${o.name ? `<p>${esc(o.name)} <a class="link" href="tel:${esc(o.phone)}" dir="ltr">${esc(o.phone)}</a></p>` : ''}
-<div class="row" style="margin:6px 0 12px"><b>${plain(o.total)}</b><span class="sm">${o.paid ? 'مدفوع' : o.total ? 'يدفع عند الاستلام' : 'بدون دفع'}</span></div>
+<div class="row" style="margin:6px 0 12px"><b>${plain(o.total)}</b><span class="sm">${o.pay === 'wallet' ? 'مدفوع من المحفظة' : o.paid ? 'مدفوع' : o.total ? 'يدفع عند الاستلام' : 'بدون دفع'}</span></div>
 ${C.live(o) ? `<button class="btn" data-s="next" data-id="${o.id}" data-from="${o.st}">${o.st === 'make' && o.how === 'go' ? 'طلع للتوصيل' : NEXT[o.st]}</button><button class="link" data-s="no" data-id="${o.id}">ألغ الطلب</button>` : `<span class="soft">${o.st === 'no' ? 'ملغي' : 'تم التسليم'}</span>`}
 ${o.st !== 'new' && Date.now() - (o[o.st] || 0) < C.UNDO ? ` <button class="link" data-s="back" data-id="${o.id}" data-from="${o.st}">تراجع عن آخر خطوة</button>` : ''}
-${o.refund === 'due' ? `<p class="err">المبلغ ما رجع للزبون. رجّعه من حساب ميسر ثم أكد.</p><button class="link" data-s="refunded" data-id="${o.id}">رجعته</button>` : ''}</article>`;
+${o.refund === 'due' ? `<p class="err">ما تأكدنا إن المبلغ رجع للزبون. شيّك في حساب ميسر، وإذا ما رجع رجّعه، ثم أكد.</p><button class="link" data-s="refunded" data-id="${o.id}">رجعته</button>` : ''}</article>`;
 const V = {
   orders() {
     const l = B.orders.filter(C.live).sort((a, b) => !!b.here - !!a.here || a.id - b.id), d = B.orders.filter(o => !C.live(o)).sort((a, b) => b.id - a.id), due = d.filter(o => o.refund === 'due');
-    return `${B.shop.open ? '' : '<p class="warn">المحل مقفل، والزبائن ما يقدرون يطلبون. افتحه من الإعدادات.</p>'}<p class="soft" style="margin:18px 0">اليوم سلمت ${nOrders(B.today.n)} بمجموع ${plain(B.today.sum)}.</p>${due.length ? `<div class="cards" style="margin-bottom:16px">${due.map(card).join('')}</div>` : ''}${l.length ? `<div class="cards">${l.map(card).join('')}</div>` : `<div class="empty"><h2>ما فيه طلبات الحين</h2><p class="soft">${demo ? 'اطلب من «الزبون» فوق، ويجيك الطلب هنا.' : 'خل الصفحة مفتوحة، والطلب الجديد يظهر لوحده.'}</p></div>`}
+    return `${B.shop.open ? '' : '<p class="warn">المحل مقفل، والزبائن ما يقدرون يطلبون. افتحه من الإعدادات.</p>'}<p class="soft" style="margin:18px 0">اليوم سلمت ${nOrders(B.today.n)} بمجموع ${plain(B.today.sum)}${B.today.top ? `، وانشحن في المحافظ ${plain(B.today.top)}` : ''}.</p>${due.length ? `<div class="cards" style="margin-bottom:16px">${due.map(card).join('')}</div>` : ''}${l.length ? `<div class="cards">${l.map(card).join('')}</div>` : `<div class="empty"><h2>ما فيه طلبات الحين</h2><p class="soft">${demo ? 'اطلب من «الزبون» فوق، ويجيك الطلب هنا.' : 'خل الصفحة مفتوحة، والطلب الجديد يظهر لوحده.'}</p></div>`}
     ${d.length ? `<section><h2>آخر الطلبات</h2><div class="cards">${d.filter(o => o.refund !== 'due').slice(0, 12).map(card).join('')}</div></section>` : ''}`;
   },
   menu() {
@@ -69,7 +69,9 @@ const A = {
   resume() { location.hash = 'shop-edit'; },
   async edit(b) { const i = one(b.dataset.id); if (E?.touched && (E.id || '') !== b.dataset.id && !await ask('عندك تعديل ما انحفظ', `تعديلك على ${E.was || 'الصنف الجديد'} بيروح.`, 'افتح الثاني')) return; if (!E?.touched || (E.id || '') !== b.dataset.id) E = i ? { ...i, was: i.n, p: i.p || '' } : { n: '', d: '', c: '', p: '', x: 10, r: 0, o: '', on: true, img: '', key: Math.random().toString(36).slice(2) + Date.now().toString(36) }; E.old ??= E.img; location.hash = 'shop-edit'; draw('edit'); document.querySelector('#e-n').focus({ preventScroll: true }); },
   close() { E = null; location.hash = 'shop-menu'; },
-  async save() { const { was, old, touched, ...x } = E; if (x.img === old) delete x.img; try { await act({ do: 'item', item: x }); E = null; location.hash = 'shop-menu'; say('انحفظ، ويشوفه الزبون الحين'); } catch (e) { document.querySelector('#ee').textContent = text(e); } },
+  async save() { const { was, old, touched = {}, ...x } = E, now = E.id && one(E.id);
+    if (now) for (const k in x) if (k !== 'id' && !touched[k]) x[k] = now[k];         // only what was edited: the rest may have changed meanwhile
+    if (!touched.img) delete x.img; try { await act({ do: 'item', item: x }); E = null; location.hash = 'shop-menu'; say('انحفظ، ويشوفه الزبون الحين'); } catch (e) { document.querySelector('#ee').textContent = text(e); } },
   async del() { if (await ask(`تحذف ${E.was}؟`, 'يختفي من المنيو. وإذا بس خلص اليوم، خله «مخلص» بدل الحذف.', 'احذف')) { await act({ do: 'del', id: E.id }); E = null; location.hash = 'shop-menu'; } },
   async saveset() { try { await act({ do: 'shop', shop: D }); D = {}; last = ''; draw(where); say('انحفظت الإعدادات'); } catch (e) { document.querySelector('#ee').textContent = text(e); } },
   async reset() { if (await ask('تمسح التجربة؟', 'تنمسح الطلبات والأسعار اللي غيرتها وترجع البداية.', 'امسح')) { for (const k of ['swan-trial-2', 'swan-cart']) localStorage.removeItem(k); location.hash = ''; location.reload(); } },
@@ -78,7 +80,7 @@ const A = {
 const hit = {};      // a double tap must not skip a step
 let tapping = false;
 m.addEventListener('click', async e => { if (!beep) try { beep = new (window.AudioContext || window.webkitAudioContext)(); } catch {} const b = e.target.closest('[data-s]'); if (!b || tapping) return; tapping = true; try { await A[b.dataset.s](b); } catch (x) { say(text(x), true); if (!x.net) load(); } finally { tapping = false; } });
-m.addEventListener('input', e => { const d = e.target.dataset; if (E && d.e) { E[d.e] = e.target.value; E.touched = true; } if (d.set) D[d.set] = e.target.value; });
+m.addEventListener('input', e => { const d = e.target.dataset; if (E && d.e) { E[d.e] = e.target.value; (E.touched ||= {})[d.e] = 1; } if (d.set) D[d.set] = e.target.value; });
 m.addEventListener('submit', e => { if (e.target.matches('[data-login]')) { e.preventDefault(); key = document.querySelector('#k').value.trim(); wrong = ''; if (!/^[\x21-\x7e]*$/.test(key)) { key = ''; wrong = 'رمز المحل غير صحيح، تأكد إن الكيبورد إنجليزي'; return draw(where); } if (key) call('owner', { do: 'look' }, key).then(r => { put('swan-key', key); take(r.view); draw(where); }, x => { key = ''; wrong = text(x); draw(where); }); } });
 m.addEventListener('change', async e => {
   const t = e.target, d = t.dataset;
@@ -86,11 +88,12 @@ m.addEventListener('change', async e => {
     if (d.price) { const i = one(d.price); await act({ do: 'item', item: { ...bare(i), p: t.value } }); last = ''; late = true; say(one(d.price).p ? `سعر ${i.n} صار ${plain(one(d.price).p)}` : `${i.n} صار بدون سعر`); }
     else if (d.on) { await act({ do: 'item', item: { ...bare(one(d.on)), on: t.checked } }); draw(where); }
     else if (d.flag) { await act({ do: 'shop', shop: { [d.flag]: t.checked } }); say(d.flag === 'open' ? (t.checked ? 'المحل مفتوح' : 'المحل مقفل') : (t.checked ? 'التوصيل شغال' : 'التوصيل متوقف')); }
-    else if ('img' in d) { const f = t.files[0]; if (!f) return; let b; try { b = await createImageBitmap(f); } catch { return say('ما قدرنا نفتح الصورة، جرب صورة JPG أو PNG', true); } const c = document.createElement('canvas'), k = Math.min(b.width, b.height), z = d.img ? Math.min(1, 900 / Math.max(b.width, b.height)) : 0; c.width = z ? b.width * z : 600; c.height = z ? b.height * z : 600; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); if (z) x.drawImage(b, 0, 0, c.width, c.height); else x.drawImage(b, (b.width - k) / 2, (b.height - k) / 2, k, k, 0, 0, 600, 600); const u = c.toDataURL('image/jpeg', .8); if (z) D[d.img] = u; else if (E) { E.img = u; E.touched = true; } last = ''; draw(where); }
+    else if ('img' in d) { const f = t.files[0]; if (!f) return; let b; try { b = await createImageBitmap(f); } catch { return say('ما قدرنا نفتح الصورة، جرب صورة JPG أو PNG', true); } const c = document.createElement('canvas'), k = Math.min(b.width, b.height), z = d.img ? Math.min(1, 900 / Math.max(b.width, b.height)) : 0; c.width = z ? b.width * z : 600; c.height = z ? b.height * z : 600; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); if (z) x.drawImage(b, 0, 0, c.width, c.height); else x.drawImage(b, (b.width - k) / 2, (b.height - k) / 2, k, k, 0, 0, 600, 600); let u, ql = .8; do u = c.toDataURL('image/jpeg', ql); while (u.length > 390000 && (ql -= .15) > .1); if (z) D[d.img] = u; else if (E) { E.img = u; (E.touched ||= {}).img = 1; } last = ''; draw(where); }
   } catch (x) { say(text(x), true); if (d.price) t.value = one(d.price)?.p || ''; if (d.on || d.flag) t.checked = !t.checked; }
 });
 for (const n of ['focusout', 'pointerup', 'pointercancel']) document.addEventListener(n, () => setTimeout(() => { if (late && here()) { late = false; draw(where, true); } }, 160));
 addEventListener('storage', e => { if (demo && location.hash.startsWith('#shop') && e.key === 'swan-trial-2') load(); });
+addEventListener('beforeunload', e => { if (E?.touched || Object.keys(D).length) e.preventDefault(); });
 setInterval(() => { if (location.hash.startsWith('#shop') && (demo || key)) load(); }, 6000);
 addEventListener('hashchange', () => { if ((demo || key) && location.hash.startsWith('#shop')) load(); else if (!location.hash.startsWith('#shop')) look(); });
 return { draw };

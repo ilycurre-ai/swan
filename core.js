@@ -2,7 +2,8 @@
 (function (root) {
 'use strict';
 const HOWS = ['in', 'car', 'go'], WHEN = [0, 15, 30, 45, 60];
-const FLOW = { in: ['new', 'make', 'ready', 'done'], car: ['new', 'make', 'ready', 'done'], go: ['new', 'make', 'road', 'done'] };
+const TOPS = [25, 50, 100, 200], MAXBAL = 500;          // what a customer may add to the wallet, and the most it may hold
+const FLOW = { top: ['done'], in: ['new', 'make', 'ready', 'done'], car: ['new', 'make', 'ready', 'done'], go: ['new', 'make', 'road', 'done'] };
 const UNDO = 12e4;
 const live = o => !['done', 'no'].includes(o.st);
 const bad = m => { const e = new Error(m); e.user = true; throw e; };
@@ -35,7 +36,8 @@ function options(t) {
     const i = x.indexOf(':');
     if (i < 1) bad('اكتب الخيارات كذا: الحرارة: حار، بارد');
     const c = lat(x.slice(i + 1)).replace(/(\+\s*\d+)[,،](\d{1,2})(?!\d)/g, '$1.$2').split(/[،,]/).map(y => y.trim()).filter(Boolean).map(y => {
-      const m = lat(y).match(/^(.*?)\s*\+\s*(\d+(?:\.\d+)?)$/);
+      const m = lat(y).match(/^(.*?)\s*\+\s*(\d+(?:\.\d+)?)\s*(?:ريال|ر\.?\s?س\.?)?$/);
+      if (!m && y.includes('+')) bad('اكتب الزيادة كذا: شوفان +3');
       return m ? { n: m[1].trim(), p: Number(m[2]) } : { n: y, p: 0 };
     });
     if (c.length < 2) bad('كل خيار يحتاج اختيارين على الأقل بينهم فاصلة');
@@ -75,7 +77,7 @@ function place(st, uid, a, now) {
   const dup = st.orders.find(o => o.uid === uid && a.key && o.key === a.key);
   if (dup) return dup;
   if (!s.open) bad('المحل مقفل الحين، جرب وقت ثاني');
-  if (st.orders.filter(o => o.uid === uid && live(o)).length >= 3) bad('عندك 3 طلبات شغالة، استلم واحد قبل تطلب غيره');
+  if (st.orders.filter(o => o.uid === uid && o.how !== 'top' && live(o)).length >= 3) bad('عندك 3 طلبات شغالة، استلم واحد قبل تطلب غيره');
   if (!HOWS.includes(a.how)) bad('اختر طريقة الاستلام');
   const name = str(a.name, 40) || bad('اكتب اسمك'), ph = phone(a.phone), c = price(st, a.lines);
   if (c.cost && a.cost !== c.cost) bad('نقاط المكافأة تحدثت، راجعها وأكد مرة ثانية');
@@ -93,32 +95,53 @@ function place(st, uid, a, now) {
   const total = money(c.sum + fee);
   if (a.total !== total) bad('الأسعار تحدثت، راجع المجموع وأكد مرة ثانية');
   o.wait = WHEN.includes(a.wait) ? a.wait : 0;
-  const online = a.pay === 'online' && total > 0;
+  const online = a.pay === 'online' && total > 0, purse = a.pay === 'wallet' && total > 0;
+  if (purse && !((u.bal || 0) >= total)) bad('رصيد محفظتك ما يكفي، اشحنها أو اختر طريقة ثانية');
   if (a.pay === 'online' && !s.online) bad('الدفع بالبطاقة متوقف الحين');
-  Object.assign(o, { id: ++st.seq, uid, key: str(a.key, 60), at: now, st: online ? 'wait' : 'new', pay: online ? 'online' : 'later', paid: false, lines: c.lines, sum: c.sum, fee, total, earn: c.earn, cost: c.cost });
-  u.pts -= c.cost;
+  Object.assign(o, { id: ++st.seq, uid, key: str(a.key, 60), at: now, st: online ? 'wait' : 'new', pay: online ? 'online' : purse ? 'wallet' : 'later', paid: purse, lines: c.lines, sum: c.sum, fee, total, earn: c.earn, cost: c.cost });
+  u.pts -= c.cost; if (purse) u.bal = money(u.bal - total);
   Object.assign(u, { name, phone: ph }, o.plate && { pn: str(a.pn, 8), pl: str(a.pl, 8), car: o.car }, o.addr && { addr: o.addr });
   st.orders.push(o);
   return o;
 }
-function user(st, uid) { return st.users[uid] ||= { name: '', phone: '', pts: 0 }; }
-function paid(st, o) { if (o.st === 'wait') { o.st = 'new'; o.paid = true; return true; } return false; }
+// Adding money to the wallet is an order without goods, so it is paid, expires and refunds exactly like one.
+function topup(st, uid, a, now) {
+  const u = user(st, uid), dup = a.key && st.orders.find(o => o.uid === uid && o.key === a.key);
+  if (dup) return dup;
+  if (!st.shop.wallet || !st.shop.online) bad('شحن المحفظة متوقف الحين');
+  if (!TOPS.includes(a.amt)) bad('اختر مبلغ الشحن');
+  const wait = st.orders.filter(o => o.uid === uid && o.how === 'top' && live(o)), sum = wait.reduce((n, o) => n + o.total, 0);
+  if (wait.length >= 3) bad('عندك شحن ما اكتمل، كمّله أو ألغه');
+  if ((u.bal || 0) + sum + a.amt > MAXBAL) bad(`أكثر رصيد تحمله المحفظة ${MAXBAL} ريال`);
+  const o = { id: ++st.seq, uid, key: str(a.key, 60), at: now, st: 'wait', how: 'top', pay: 'online', paid: false, wait: 0, lines: [], sum: a.amt, fee: 0, total: a.amt, earn: 0, cost: 0 };
+  st.orders.push(o); return o;
+}
+function user(st, uid) { return st.users[uid] ||= { name: '', phone: '', pts: 0, bal: 0 }; }
+function paid(st, o, now) {
+  if (o.st !== 'wait') return false;
+  o.paid = true; o.st = 'new';
+  if (o.how === 'top') { const u = user(st, o.uid); o.st = 'done'; o.done = now; u.bal = money((u.bal || 0) + o.total); }
+  return true;
+}
 function cancel(st, o, by) {
   if (!live(o)) return;
   o.st = 'no'; o.by = by;
   if (st.users[o.uid]) st.users[o.uid].pts += o.cost;
-  if (o.paid) o.refund = 'due';
+  if (o.pay === 'wallet') { const u = st.users[o.uid]; if (u) u.bal = money(u.bal + o.total); o.refund = 'done'; }
+  else if (o.paid) o.refund = 'due';
 }
 const mine = (st, uid, id) => st.orders.find(o => o.uid === uid && o.id === id) || bad('الطلب غير موجود');
 
 // Everything a customer may do.
 function customer(st, uid, a, now) {
   if (a.do === 'order') return place(st, uid, a, now);
+  if (a.do === 'topup') return topup(st, uid, a, now);
   if (a.do === 'arrive') { const o = mine(st, uid, a.id); if (o.how !== 'car' || !live(o) || o.st === 'wait') bad('الطلب ما يحتاج تبليغ وصول'); o.here ||= now; return o; }
   if (a.do === 'cancel') { const o = mine(st, uid, a.id); if (o.st === 'no') return o; if (!['wait', 'new'].includes(o.st)) bad('بدأنا نجهز طلبك، كلم المحل للإلغاء'); cancel(st, o, 'me'); return o; }
   if (a.do === 'profile') { const u = user(st, uid); u.name = str(a.name, 40) || bad('اكتب اسمك'); u.phone = phone(a.phone); return u; }
   if (a.do === 'forget') {
     if (st.orders.some(o => o.uid === uid && live(o))) bad('عندك طلب شغال، استلمه أو ألغه قبل حذف الحساب');
+    if (st.users[uid]?.bal > 0 && a.lose !== st.users[uid].bal) bad('باقي في محفظتك رصيد، أكد إنك تتنازل عنه');
     delete st.users[uid];
     for (const o of st.orders) if (o.uid === uid) { for (const k of ['name', 'phone', 'plate', 'car', 'addr', 'lat', 'lng', 'note', 'key']) delete o[k]; o.uid = ''; }
     return;
@@ -181,20 +204,20 @@ function owner(st, a, now) {
 function image(v) { v = String(v || ''); if (v.length > 400000) bad('الصورة كبيرة'); if (v && !/^(img\/[\w.-]+|\/photo\/[\w.-]+|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/.test(v)) bad('الصورة ما تنفع'); return v; }
 const strip = ({ uid, key, inv, payid, ...o }) => o;
 function seen(st, uid) {
-  const u = st.users[uid] || { name: '', phone: '', pts: 0 };
+  const u = st.users[uid] || { name: '', phone: '', pts: 0, bal: 0 };
   return { shop: st.shop, items: st.items.filter(i => i.on), me: u, orders: st.orders.filter(o => uid && o.uid === uid).slice(-30).reverse().map(o => ({ ...strip(o), key: o.key })) };      // the key lets a client find an order whose answer got lost
 }
 function board(st, now) {
   const day = t => new Date(t + 108e5).toISOString().slice(0, 10);      // Riyadh day
-  const today = st.orders.filter(o => o.st === 'done' && day(o.done) === day(now));
-  return { shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && (live(o) || o.refund === 'due' || now - o.at < 1728e5)).map(strip), today: { n: today.length, sum: money(today.reduce((a, o) => a + o.total, 0)) } };
+  const all = st.orders.filter(o => o.st === 'done' && day(o.done) === day(now)), today = all.filter(o => o.how !== 'top'), add = (l, k = 'total') => money(l.reduce((a, o) => a + o[k], 0));
+  return { shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && (o.how !== 'top' || o.refund === 'due') && (live(o) || o.refund === 'due' || now - o.at < 1728e5)).map(strip), today: { n: today.length, sum: add(today), top: add(all.filter(o => o.how === 'top')) } };
 }
 function seed() {
   const I = (id, c, n, d, p, x, r, o = '', img = id) => ({ id, c, n, d, p, x, r, o, img: `img/${img}.jpg`, on: true });
   const HOT = 'القهوة', CO = 'مشروبات باردة', WA = 'مشروبات دافئة', SW = 'الحلويات', T = 'الحرارة: بارد، حار';
   // Prices come from the wall menu inside the shop. 0 = the owner has not set one yet, so nobody can order it.
   return { seq: 0, iseq: 100, users: {}, orders: [],
-    shop: { open: true, delivery: true, fee: 10, min: 20, phone: '', hours: '', online: false,
+    shop: { open: true, delivery: true, fee: 10, min: 20, phone: '', hours: '', online: false, wallet: false,
       addr: 'طريف، شارع مكة، مقابل أرامكس', map: '', title: 'كوب الشتاء وصل', sub: 'قهوة مختصة، تستلمها أو توصلك.', hero: 'img/hero.jpg', photo: 'img/shop.jpg' },
     items: [
       I('v60', HOT, 'V60', 'قهوة مقطرة مختصة بقوام متوازن', 10, 10, 120, 'المحصول: شيلشلي، قوجي، شارع الشميسي', 'ice'),
@@ -223,6 +246,6 @@ function seed() {
       I('box', 'بوكس القهوة', 'بوكس قهوة', 'قهوة مختصة للاجتماعات والضيافة', 39, 39, 0),
     ] };
 }
-root.Core = { customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO };
+root.Core = { customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO, TOPS };
 if (typeof module === 'object') module.exports = root.Core;
 })(typeof window === 'object' ? window : globalThis);
