@@ -30,7 +30,7 @@ const V = {
   home() {
     const s = B.stats, t = B.today, day = x => new Date(x).toLocaleDateString('ar-SA-u-nu-latn-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Riyadh' }), PAY = { later: 'عند الاستلام', online: 'بالبطاقة', wallet: 'من المحفظة' };
     return `<div class="row" style="margin-top:18px"><b>${B.shop.open ? 'المحل مفتوح ويستقبل طلبات' : 'المحل مقفل'}</b><label class="sw"><input type="checkbox" id="h-open" data-flag="open" aria-label="المحل مفتوح" ${B.shop.open ? 'checked' : ''}></label></div>
-    <section><h2>مبيعات اليوم</h2><p class="sale">${plain(t.sum)}</p><p class="soft">${nOrders(t.n)} انسلمت${t.top ? `، وانشحن في المحافظ ${plain(t.top)}` : ''}</p>${t.sum ? `<div class="sum">${s.pay.filter(p => p[1]).map(p => `<div><span>${PAY[p[0]]}</span><span>${plain(p[1])}</span></div>`).join('')}</div>` : ''}</section>
+    <section><h2>مبيعات اليوم</h2><p class="sale">${plain(t.sum)}</p><p class="soft">تم تسليم ${nOrders(t.n)}${t.top ? `، وانشحن في المحافظ ${plain(t.top)}` : ''}</p>${t.sum ? `<div class="sum">${s.pay.filter(p => p[1]).map(p => `<div><span>${PAY[p[0]]}</span><span>${plain(p[1])}</span></div>`).join('')}</div>` : ''}</section>
     <div class="cols"><section class="sum"><h2>آخر 7 أيام</h2>${s.week.map((d, k) => `<div><span>${k ? day(d.t) : 'اليوم'}<br><span class="sm soft">${nOrders(d.n)}</span></span><span>${plain(d.sum)}</span></div>`).join('')}<div class="all"><span>آخر 30 يوم</span><span>${plain(s.month.sum)}</span></div></section>
     <section class="sum"><h2>الأكثر طلباً</h2>${s.best.map(b => `<div><span>${esc(b[0])}</span><span>${b[1]}</span></div>`).join('') || '<p class="soft">تظهر بعد أول طلب ينسلم.</p>'}<div class="all"><span>عدد الزبائن</span><span>${s.people}</span></div></section></div>`;
   },
@@ -90,7 +90,7 @@ const A = {
     if (!touched.img) delete x.img; try { await act({ do: 'item', item: x }); if (E === form) { E = null; location.hash = 'shop-menu'; } say('انحفظ، ويشوفه الزبون الحين'); } catch (e) { if (E !== form) throw e; document.querySelector('#ee').textContent = text(e); } },
   async del() { const form = E; if (await ask(`تحذف ${E.was}؟`, 'يختفي من المنيو. وإذا بس خلص اليوم، خله «مخلص» بدل الحذف.', 'احذف')) { await act({ do: 'del', id: form.id }); if (E === form) { E = null; location.hash = 'shop-menu'; } } },
   async saveset() { try { await act({ do: 'shop', shop: D }); D = {}; last = ''; draw(where); say('انحفظت الإعدادات'); } catch (e) { document.querySelector('#ee').textContent = text(e); } },
-  async reset() { if (await ask('تمسح التجربة؟', 'تنمسح الطلبات والأسعار اللي غيرتها وترجع البداية.', 'امسح')) { for (const k of ['swan-trial-2', 'swan-cart']) localStorage.removeItem(k); location.hash = ''; location.reload(); } },
+  async reset() { if (await ask('تمسح التجربة؟', 'تنمسح الطلبات والأسعار اللي غيرتها وترجع البداية.', 'امسح')) { for (const k of ['swan-trial-2', 'swan-cart', 'swan-lang']) localStorage.removeItem(k); D = {}; E = null; location.hash = ''; location.reload(); } },
   async cashier() { if (B.cashier && !await ask('تغيّر رمز الكاشير؟', 'الرمز القديم يوقف على طول.', 'غيّره')) return; code = (await act({ do: 'cashier' })).code; last = ''; draw(where); },
   async nocashier() { if (!await ask('توقف دخول الكاشير؟', 'يطلع من لوحته على طول.', 'أوقفه')) return; await act({ do: 'cashier', off: true }); code = ''; last = ''; draw(where); },
   out() { code = ''; key = ''; put('swan-key', ''); B = null; draw(where); }
