@@ -14,7 +14,7 @@ const ICON = {
 const ico = n => `<svg class="i-${n}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const HOW = { in: 'من المحل', car: 'لسيارتك', go: 'توصيل' };
 const ST = { wait: 'بانتظار الدفع', new: 'وصل طلبك للمحل', make: 'نجهز طلبك', ready: 'طلبك جاهز', road: 'طلبك في الطريق', done: 'تم التسليم', no: 'الطلب ملغي' };
-const address = () => esc(V.shop.addr), map = () => esc(V.shop.map || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('سوان قهوة ' + V.shop.addr));
+const address = () => T.own(V.shop.addr), map = () => esc(V.shop.map || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('سوان قهوة ' + V.shop.addr));
 
 const fresh = () => { const id = [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join(''); put('swan-id', id); return id; };
 let uid = get('swan-id') || fresh();
@@ -91,7 +91,7 @@ function prune() {
 function total() { if (!L.cart.length) return { sum: 0, fee: 0, all: 0, earn: 0, lines: [] }; const c = C.price(V, L.cart), fee = L.how === 'go' ? V.shop.fee : 0; return { ...c, fee, all: C.money(c.sum + fee) }; }
 function add(id, q, o, g) { const s = JSON.stringify([id, o, !!g]), l = L.cart.find(l => JSON.stringify([l.id, l.o, !!l.g]) === s); if (l) l.q = Math.min(20, l.q + q); else L.cart.push({ id, q, o, g: !!g, ...(g && { r: item(id).r }) }); keep(); N?.Haptics?.impact?.({ style: 'LIGHT' }).catch(() => {}); }
 const def = i => C.options(i.o).map(g => g.c[0].n);
-const shut = () => V.shop.open ? '' : `<p class="warn"><b>المحل مقفل الحين.</b> ${esc(V.shop.hours)}</p>`;
+const shut = () => V.shop.open ? '' : `<p class="warn"><b>المحل مقفل الحين.</b> ${T.own(V.shop.hours)}</p>`;
 
 /* ---- screens ---- */
 const top = (t, to) => `<div class="top"><a class="back" href="#${to}" aria-label="رجوع">${ico('back')}</a><h1>${t}</h1></div>`;
@@ -120,10 +120,10 @@ const S = {
     <h1 style="margin-top:18px">${h >= 4 && h < 12 ? 'صباح الخير' : 'مساء الخير'}${n ? ' يا ' + esc(n) : ''}</h1>
     ${live().map(o => `<a class="now" href="#track-${o.id}"><div class="row"><h2>${ST[o.st]}</h2>${ico('go')}</div><span class="sm soft">${o.how === 'top' ? 'شحن المحفظة ' + plain(o.total) : `طلب رقم ${o.id}، ${HOW[o.how]}`}</span></a>`).join('')}
     ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<a class="pts" href="#rewards">${progress()}</a>
-    <a class="hero" href="#order"><img src="${src(V.shop.hero)}" alt=""><div><h2>${esc(V.shop.title)}</h2><p>${esc(V.shop.sub)}</p><span class="btn">اطلب الآن</span></div></a>
+    <a class="hero" href="#order"><img src="${src(V.shop.hero)}" alt=""><div><h2>${T.own(V.shop.title)}</h2><p>${T.own(V.shop.sub)}</p><span class="btn">اطلب الآن</span></div></a>
     ${past ? `<section><h2>اطلبها مرة ثانية</h2><div class="row"><span>${esc(past.lines.map(l => l.n).join('، '))}</span><button class="btn small" data-a="again" data-id="${past.id}">أعد الطلب</button></div></section>` : ''}
     ${cats().slice(0, 4).map(c => `<section><h2>${esc(c)}</h2><div class="scroll">${V.items.filter(i => i.c === c).sort((a, b) => !!b.p - !!a.p).map(tile).join('')}</div></section>`).join('')}
-    <section class="place"><img src="${src(V.shop.photo)}" alt="واجهة المحل" loading="lazy"><h2>سوان</h2><p class="soft">${address()}</p>${V.shop.hours ? `<p class="soft">${esc(V.shop.hours)}</p>` : ''}<a class="link" href="${map()}" target="_blank" rel="noopener">الاتجاهات</a></section>`;
+    <section class="place"><img src="${src(V.shop.photo)}" alt="واجهة المحل" loading="lazy"><h2>سوان</h2><p class="soft">${address()}</p>${V.shop.hours ? `<p class="soft">${T.own(V.shop.hours)}</p>` : ''}<a class="link" href="${map()}" target="_blank" rel="noopener">الاتجاهات</a></section>`;
   },
   order() {
     return `<h1 style="margin-bottom:16px">وش مشتهي؟</h1>${shut()}${how()}<div class="cats" role="group" aria-label="أقسام المنيو">${cats().map((c, k) => `<button data-a="cat" data-v="${k}" ${k ? '' : 'aria-current="true"'}>${esc(c)}</button>`).join('')}</div>

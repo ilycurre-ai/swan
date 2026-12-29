@@ -240,7 +240,7 @@ function board(st, now, role = 'owner') {
     week: [0, 1, 2, 3, 4, 5, 6].map(k => { const l = sales.filter(o => day(o.done) === day(now - k * 864e5)); return { t: now - k * 864e5, n: l.length, sum: add(l) }; }),
     month: { n: sales.length, sum: add(sales) }, best: Object.entries(best).sort((a, b) => b[1] - a[1]).slice(0, 5),
     pay: ['later', 'online', 'wallet'].map(k => [k, add(today.filter(o => o.pay === k))]), people: Object.keys(st.users).length };
-  return { role, stats, cashier: !!st.cashier, shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && !(o.st === 'no' && o.pay === 'online' && !o.paid) && (o.how !== 'top' || back(o)) && (live(o) || back(o) || o.twice || now - o.at < 1728e5)).map(strip), today: { n: today.length, ...(stats && { sum: add(today), top: add(all.filter(o => o.how === 'top')) }) } };
+  return { role, stats, cashier: !!st.cashier, shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && !(o.st === 'no' && o.pay === 'online' && !o.paid) && (o.how !== 'top' || back(o) || o.twice) && (live(o) || back(o) || o.twice || now - o.at < 1728e5)).map(strip), today: { n: today.length, ...(stats && { sum: add(today), top: add(all.filter(o => o.how === 'top')) }) } };
 }
 function seed() {
   const I = (id, c, n, d, p, x, r, o = '', img = id) => ({ id, c, n, d, p, x, r, o, img: `img/${img}.jpg`, on: true });
@@ -260,7 +260,7 @@ function seed() {
       I('mac', HOT, 'ميكاتو', 'حليب وإسبريسو مع الكراميل', 0, 10, 0),
       I('dirt', HOT, 'ديرتي إسبريسو', 'حليب بارد وإسبريسو مع الكراميل', 0, 10, 0),
       I('alf', HOT, 'الفريدو', 'إسبريسو بارد بنكهة مركزة', 0, 10, 0),
-      I('turk', HOT, 'قهوة تركية', 'بمذاق غني وأصيل', 6, 6, 80, 'السكر: وسط، سادة، زيادة'),
+      I('turk', HOT, 'قهوة تركية', 'بمذاق غني وأصيل', 6, 6, 80, 'السكر: سكر وسط، سادة، سكر زيادة'),
       I('mat', CO, 'ماتشا فانيلا', 'ماتشا مع الحليب ولمسة فانيلا', 12, 12, 150),
       I('str', CO, 'ماتشا فراولة', 'ماتشا مع الحليب ونكهة الفراولة', 12, 12, 150),
       I('mang', CO, 'ماتشا مانجو', 'ماتشا مع الحليب ونكهة المانجو', 12, 12, 150),
