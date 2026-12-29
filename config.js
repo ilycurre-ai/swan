@@ -1,0 +1,1 @@
+window.SWAN = { demo: true };

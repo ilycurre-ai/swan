@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="description" content="قهوة سوان في طريف. شوف المنيو واطلب.">
+<title>سوان</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="img/icon.png">
+<link rel="apple-touch-icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="trial" hidden></div>
+<p id="off" class="warn" role="status" hidden>ما فيه اتصال، والمعلومات ممكن تكون قديمة.</p>
+<main id="app" tabindex="-1"></main>
+<div id="bar"></div>
+<nav id="tabs" aria-label="أقسام التطبيق"></nav>
+<div id="msg" role="status" aria-live="polite"></div>
+<dialog id="ask" aria-labelledby="askt"><h2 id="askt"></h2><p></p><div class="two"><button class="btn" value="yes"></button><button class="btn ghost" value="no">تراجع</button></div></dialog>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+<script src="shop.js"></script>
+<script>Swan.start()</script>
+</body>
+</html>

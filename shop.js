@@ -1,0 +1,97 @@
+'use strict';
+// The shop's own side: orders, menu, prices, settings. Not part of the App Store build.
+window.Shop = (() => {
+const { call, esc, plain, pts, pic, hold, src, text, say, ask, get, put, demo, look } = Swan, C = window.Core, m = document.querySelector('#app');
+let key = get('swan-key', ''), B = null, E = null, last = '', where = '', known = null, busy = false, beep = null, late = false, wrong = '', D = {};
+const nItems = n => n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n % 100 > 2 && n % 100 < 11 ? `${n} أصناف` : `${n} صنف`, nOrders = n => n === 1 ? 'طلب واحد' : n === 2 ? 'طلبين' : n % 100 > 2 && n % 100 < 11 ? `${n} طلبات` : `${n} طلب`, here = () => location.hash.startsWith('#shop');
+const NEXT = { new: 'ابدأ التجهيز', make: 'جاهز', ready: 'سلمته', road: 'وصل للزبون' }, HOW = { in: 'يستلم من المحل', car: 'لسيارته', go: 'توصيل' };
+const time = t => new Date(t).toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'checkbox' || document.querySelector('dialog[open]');
+async function act(a) { const r = await call('owner', a, key); take(r.view); return r; }
+function take(v) {
+  B = v; const now = new Set(B.orders.filter(o => o.st === 'new' || o.here && C.live(o)).map(o => o.id + (o.here ? 'h' : '')));
+  if (known && [...now].some(k => !known.has(k))) ring(); known = now;
+}
+function ring() { try { if (!beep) return; const o = beep.createOscillator(), g = beep.createGain(); o.connect(g).connect(beep.destination); o.frequency.value = 880; g.gain.setValueAtTime(.25, beep.currentTime); g.gain.exponentialRampToValueAtTime(.001, beep.currentTime + .7); o.start(); o.stop(beep.currentTime + .7); } catch {} }
+async function load() { if (!demo && !key) return; try { const r = await call('owner', { do: 'look' }, key); wrong = ''; take(r.view); } catch (e) { wrong = text(e); if (e.code === 401) { key = ''; put('swan-key', ''); B = null; } else if (B) say(text(e), true); } if (here()) draw(where, true); }
+const card = o => `<article class="o ${o.st === 'new' ? 'new' : ''} ${o.here && C.live(o) ? 'here' : ''}">${o.here && C.live(o) ? `<div class="here1">الزبون وصل عند المحل ${time(o.here)}</div>` : ''}
+<div class="row"><span class="big1">رقم ${o.id}</span><span class="sm soft">${time(o.at)}</span></div><b>${HOW[o.how]}${o.wait ? `، بعد ${o.wait} دقيقة` : ''}</b>
+${o.plate ? `<p style="margin-top:8px"><span class="plate"><span>${esc(o.plate.split(' ')[0])}</span><span>${esc(o.plate.split(' ').slice(1).join(' '))}</span></span> ${esc(o.car)}</p>` : ''}${o.addr ? `<p>${esc(o.addr)}</p>` : ''}${o.lat != null ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${+o.lat},${+o.lng}">افتح الموقع</a>` : ''}
+<ul>${o.lines.map(l => `<li><b>${l.q} × <bdi>${esc(l.n)}</bdi></b>${l.g ? ' (مكافأة)' : ''}${l.o.length ? `<br><span class="soft">${esc(l.o.join('، '))}</span>` : ''}</li>`).join('')}</ul>
+${o.note ? `<p class="warn" style="margin:0 0 10px">${esc(o.note)}</p>` : ''}${o.name ? `<p>${esc(o.name)} <a class="link" href="tel:${esc(o.phone)}" dir="ltr">${esc(o.phone)}</a></p>` : ''}
+<div class="row" style="margin:6px 0 12px"><b>${plain(o.total)}</b><span class="sm">${o.paid ? 'مدفوع' : o.total ? 'يدفع عند الاستلام' : 'بدون دفع'}</span></div>
+${C.live(o) ? `<button class="btn" data-s="next" data-id="${o.id}" data-from="${o.st}">${o.st === 'make' && o.how === 'go' ? 'طلع للتوصيل' : NEXT[o.st]}</button><button class="link" data-s="no" data-id="${o.id}">ألغ الطلب</button>` : `<span class="soft">${o.st === 'no' ? 'ملغي' : 'تم التسليم'}</span>`}
+${o.st !== 'new' && Date.now() - (o[o.st] || 0) < C.UNDO ? ` <button class="link" data-s="back" data-id="${o.id}" data-from="${o.st}">تراجع عن آخر خطوة</button>` : ''}
+${o.refund === 'due' ? `<p class="err">المبلغ ما رجع للزبون. رجّعه من حساب ميسر ثم أكد.</p><button class="link" data-s="refunded" data-id="${o.id}">رجعته</button>` : ''}</article>`;
+const V = {
+  orders() {
+    const l = B.orders.filter(C.live).sort((a, b) => !!b.here - !!a.here || a.id - b.id), d = B.orders.filter(o => !C.live(o)).sort((a, b) => b.id - a.id), due = d.filter(o => o.refund === 'due');
+    return `${B.shop.open ? '' : '<p class="warn">المحل مقفل، والزبائن ما يقدرون يطلبون. افتحه من الإعدادات.</p>'}<p class="soft" style="margin:18px 0">اليوم سلمت ${nOrders(B.today.n)} بمجموع ${plain(B.today.sum)}.</p>${due.length ? `<div class="cards" style="margin-bottom:16px">${due.map(card).join('')}</div>` : ''}${l.length ? `<div class="cards">${l.map(card).join('')}</div>` : `<div class="empty"><h2>ما فيه طلبات الحين</h2><p class="soft">${demo ? 'اطلب من «الزبون» فوق، ويجيك الطلب هنا.' : 'خل الصفحة مفتوحة، والطلب الجديد يظهر لوحده.'}</p></div>`}
+    ${d.length ? `<section><h2>آخر الطلبات</h2><div class="cards">${d.filter(o => o.refund !== 'due').slice(0, 12).map(card).join('')}</div></section>` : ''}`;
+  },
+  menu() {
+    const no = B.items.filter(i => !i.p).length;
+    return `${E ? `<p class="warn">عندك تعديل ما انحفظ${E.was ? ' على ' + esc(E.was) : ''}. <button class="link" data-s="resume">كمّله</button></p>` : ''}${no ? `<p class="warn"><b>${nItems(no)} بدون سعر.</b> ${demo ? 'اكتب السعر عشان ينطلب.' : 'ما يظهر للزبون لين تكتب سعره.'}</p>` : ''}<button class="btn small" style="margin-top:18px" data-s="edit" data-id="">أضف صنف</button>${[...new Set(B.items.map(i => i.c))].map(c => `<section><h2>${esc(c)}</h2><div class="cols">${B.items.filter(i => i.c === c).map(i => `<div class="m"><span class="pic">${pic(i)}</span><div><h3>${esc(i.n)}</h3><span class="sm soft">يكسب ${pts(i.x)}${i.r ? `، والمكافأة بـ ${i.r}` : ''}</span></div><label><input id="p-${esc(i.id)}" data-price="${esc(i.id)}" inputmode="decimal" value="${i.p || ''}" placeholder="السعر" aria-label="سعر ${esc(i.n)} بالريال"></label><div class="acts"><label class="sw"><input type="checkbox" id="on-${esc(i.id)}" data-on="${esc(i.id)}" aria-label="توفر ${esc(i.n)}" ${i.on ? 'checked' : ''}><span class="sm">${i.on ? 'متوفر' : 'مخلص'}</span></label><button class="link sm" data-s="edit" data-id="${esc(i.id)}" aria-label="تعديل ${esc(i.n)}">تعديل</button></div></div>`).join('')}</div></section>`).join('')}`;
+  },
+  edit() {
+    const i = E, F = (k, l, x = '', h = '') => `<label class="f"><span>${l}</span><input id="e-${k}" data-e="${k}" value="${esc(i[k])}" ${x}></label>${h ? `<p class="sm soft">${h}</p>` : ''}`;
+    return `<h2 style="margin-top:20px">${i.id ? 'تعديل ' + esc(i.was) : 'صنف جديد'}</h2><div style="max-width:520px"><div class="row" style="justify-content:start;margin-top:14px"><span class="pic" style="width:110px">${pic(i)}</span><label class="btn small ghost" style="position:relative">${i.img ? 'غيّر الصورة' : 'أضف صورة'}<input type="file" accept="image/*" data-img style="position:absolute;inset:0;opacity:0;width:100%"></label></div>
+    ${F('n', 'اسم الصنف', 'maxlength="40"')}${F('d', 'وصف قصير', 'maxlength="120"')}<label class="f"><span>القسم</span><input id="e-c" data-e="c" list="cl" value="${esc(i.c)}" maxlength="24"></label><datalist id="cl">${[...new Set(B.items.map(x => x.c))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <div class="two">${F('p', 'السعر بالريال', 'inputmode="decimal"')}${F('x', 'نقاط يكسبها', 'inputmode="numeric"')}</div>${F('r', 'ينستبدل بكم نقطة؟', 'inputmode="numeric"', 'اكتب 0 إذا ما تبيه مكافأة.')}
+    <label class="f"><span>الخيارات</span><textarea id="e-o" data-e="o" rows="3" maxlength="400" placeholder="الحرارة: بارد، حار">${esc(i.o)}</textarea></label><p class="sm soft">كل خيار بسطر. وإذا له زيادة اكتبها كذا: الحليب: عادي، شوفان +3</p>
+    <p class="err" id="ee" role="alert"></p><button class="btn" style="margin-top:18px" data-s="save">احفظ</button><div class="row"><button class="link" data-s="close">رجوع بدون حفظ</button>${i.id ? '<button class="link" style="color:var(--bad)" data-s="del">احذف الصنف</button>' : ''}</div></div>`;
+  },
+  set() {
+    const s = B.shop, I = (k, l) => `<div class="f"><span>${l}</span><img class="wideimg" src="${src(D[k] || s[k])}" alt=""><label class="btn small ghost" style="position:relative;width:fit-content">غيّر الصورة<input type="file" accept="image/*" data-img="${k}" aria-label="${l}" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>`, F = (k, l, x = '') => `<label class="f"><span>${l}</span><input id="s-${k}" data-set="${k}" value="${esc(D[k] ?? s[k])}" ${x}></label>`;
+    return `<div style="max-width:520px;margin-top:20px"><div class="row"><b>المحل مفتوح ويستقبل طلبات</b><label class="sw"><input type="checkbox" id="s-open" data-flag="open" aria-label="المحل مفتوح" ${s.open ? 'checked' : ''}></label></div><div class="row"><b>التوصيل شغال</b><label class="sw"><input type="checkbox" id="s-delivery" data-flag="delivery" aria-label="التوصيل شغال" ${s.delivery ? 'checked' : ''}></label></div>
+    <div class="two">${F('fee', 'رسوم التوصيل', 'inputmode="decimal"')}${F('min', 'أقل طلب للتوصيل', 'inputmode="decimal"')}</div>${F('phone', 'رقم المحل', 'type="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx"')}${F('hours', 'أوقات العمل', 'maxlength="80" placeholder="مثل: يومياً من 4 العصر إلى 1 الليل"')}${F('addr', 'عنوان المحل', 'maxlength="120"')}${F('map', 'رابط الموقع في خرائط قوقل (اختياري)', 'type="url" dir="ltr" placeholder="https://"')}
+    <section><h2>واجهة الرئيسية</h2>${F('title', 'العنوان', 'maxlength="40"')}${F('sub', 'السطر اللي تحته', 'maxlength="80"')}${I('hero', 'صورة العرض')}${I('photo', 'صورة المحل')}</section><p class="err" id="ee" role="alert"></p><button class="btn" style="margin-top:20px" data-s="saveset">احفظ</button>
+    <p class="soft" style="margin-top:24px">${demo ? 'الدفع بالبطاقة هنا تجربة، وما يسحب أي مبلغ.' : s.online ? 'الدفع بالبطاقة شغال عن طريق ميسر.' : 'الدفع بالبطاقة متوقف. يشتغل إذا انضاف مفتاح ميسر للسيرفر.'}</p>${demo ? '<button class="link" data-s="reset">امسح التجربة وابدأ من جديد</button>' : '<button class="link" data-s="out">خروج</button>'}</div>`;
+  }
+};
+function draw(id, quiet) {
+  const t = id === 'edit' ? (E ? 'edit' : 'menu') : V[id] ? id : 'orders';
+  where = t;
+  if (!demo && !key) { if (quiet && document.querySelector('#k')) return; m.innerHTML = `<h1>لوحة المحل</h1><form data-login style="max-width:420px"><label class="f"><span>رمز الدخول</span><input id="k" type="password" autocomplete="current-password"></label><p class="err" role="alert">${esc(wrong)}</p><button class="btn" style="margin-top:16px">دخول</button></form>`; last = ''; return; }
+  if (!B) { if (!busy) { busy = true; load().finally(() => busy = false); } if (wrong) m.innerHTML = `<div class="empty"><h2>${esc(wrong)}</h2><button class="btn" data-s="reload">جرب مرة ثانية</button></div>`; return; }
+  if (quiet && (hold.down || typing() || t === 'edit')) { late = true; return; }
+  const n = B.orders.filter(o => o.st === 'new').length, h = `<h1>لوحة المحل</h1><div class="cats" role="group" aria-label="أقسام اللوحة">${[['orders', 'الطلبات' + (n ? ` (${n})` : '')], ['menu', 'المنيو والأسعار'], ['set', 'الإعدادات']].map(([k, l]) => `<button data-s="tab" data-v="${k}" ${(t === 'edit' ? 'menu' : t) === k ? 'aria-current="true"' : ''}>${l}</button>`).join('')}</div>${V[t]()}`;
+  if (h === last && m.querySelector('[data-s]')) return;
+  const same = draw.t === t, y = scrollY, f = document.activeElement?.id; m.innerHTML = h; last = h; draw.t = t; scrollTo({ top: same ? y : 0, behavior: 'instant' }); if (f && same) document.getElementById(f)?.focus({ preventScroll: true });
+}
+const bare = i => ({ ...i, img: undefined }), one = id => B.items.find(i => i.id === id);
+const A = {
+  tab(b) { location.hash = b.dataset.v === 'orders' ? 'shop' : 'shop-' + b.dataset.v; }, reload() { wrong = ''; m.innerHTML = ''; draw(where); },
+  async next(b) { if (Date.now() - (hit[b.dataset.id] || 0) < 700) return; hit[b.dataset.id] = Date.now(); await act({ do: 'next', id: +b.dataset.id, from: b.dataset.from }); draw(where); },
+  async no(b) { const o = B.orders.find(o => o.id === +b.dataset.id); if (await ask(`تلغي طلب رقم ${o.id}؟`, o.paid ? 'الزبون دفع، والمبلغ يرجع له كامل.' : 'الزبون يشوف إن المحل اعتذر.', 'ألغ الطلب')) { await act({ do: 'no', id: o.id }); draw(where); } },
+  async refunded(b) { if (await ask('رجعت المبلغ؟', 'أكد بعد ما ترجعه من حساب ميسر.', 'نعم رجعته')) { await act({ do: 'refunded', id: +b.dataset.id }); draw(where); } },
+  async back(b) { await act({ do: 'back', id: +b.dataset.id, from: b.dataset.from }); draw(where); },
+  resume() { location.hash = 'shop-edit'; },
+  async edit(b) { const i = one(b.dataset.id); if (E?.touched && (E.id || '') !== b.dataset.id && !await ask('عندك تعديل ما انحفظ', `تعديلك على ${E.was || 'الصنف الجديد'} بيروح.`, 'افتح الثاني')) return; if (!E?.touched || (E.id || '') !== b.dataset.id) E = i ? { ...i, was: i.n, p: i.p || '' } : { n: '', d: '', c: '', p: '', x: 10, r: 0, o: '', on: true, img: '', key: Math.random().toString(36).slice(2) + Date.now().toString(36) }; E.old ??= E.img; location.hash = 'shop-edit'; draw('edit'); document.querySelector('#e-n').focus({ preventScroll: true }); },
+  close() { E = null; location.hash = 'shop-menu'; },
+  async save() { const { was, old, touched, ...x } = E; if (x.img === old) delete x.img; try { await act({ do: 'item', item: x }); E = null; location.hash = 'shop-menu'; say('انحفظ، ويشوفه الزبون الحين'); } catch (e) { document.querySelector('#ee').textContent = text(e); } },
+  async del() { if (await ask(`تحذف ${E.was}؟`, 'يختفي من المنيو. وإذا بس خلص اليوم، خله «مخلص» بدل الحذف.', 'احذف')) { await act({ do: 'del', id: E.id }); E = null; location.hash = 'shop-menu'; } },
+  async saveset() { try { await act({ do: 'shop', shop: D }); D = {}; last = ''; draw(where); say('انحفظت الإعدادات'); } catch (e) { document.querySelector('#ee').textContent = text(e); } },
+  async reset() { if (await ask('تمسح التجربة؟', 'تنمسح الطلبات والأسعار اللي غيرتها وترجع البداية.', 'امسح')) { for (const k of ['swan-trial-2', 'swan-cart']) localStorage.removeItem(k); location.hash = ''; location.reload(); } },
+  out() { key = ''; put('swan-key', ''); B = null; draw(where); }
+};
+const hit = {};      // a double tap must not skip a step
+let tapping = false;
+m.addEventListener('click', async e => { if (!beep) try { beep = new (window.AudioContext || window.webkitAudioContext)(); } catch {} const b = e.target.closest('[data-s]'); if (!b || tapping) return; tapping = true; try { await A[b.dataset.s](b); } catch (x) { say(text(x), true); if (!x.net) load(); } finally { tapping = false; } });
+m.addEventListener('input', e => { const d = e.target.dataset; if (E && d.e) { E[d.e] = e.target.value; E.touched = true; } if (d.set) D[d.set] = e.target.value; });
+m.addEventListener('submit', e => { if (e.target.matches('[data-login]')) { e.preventDefault(); key = document.querySelector('#k').value.trim(); wrong = ''; if (!/^[\x21-\x7e]*$/.test(key)) { key = ''; wrong = 'رمز المحل غير صحيح، تأكد إن الكيبورد إنجليزي'; return draw(where); } if (key) call('owner', { do: 'look' }, key).then(r => { put('swan-key', key); take(r.view); draw(where); }, x => { key = ''; wrong = text(x); draw(where); }); } });
+m.addEventListener('change', async e => {
+  const t = e.target, d = t.dataset;
+  try {
+    if (d.price) { const i = one(d.price); await act({ do: 'item', item: { ...bare(i), p: t.value } }); last = ''; late = true; say(one(d.price).p ? `سعر ${i.n} صار ${plain(one(d.price).p)}` : `${i.n} صار بدون سعر`); }
+    else if (d.on) { await act({ do: 'item', item: { ...bare(one(d.on)), on: t.checked } }); draw(where); }
+    else if (d.flag) { await act({ do: 'shop', shop: { [d.flag]: t.checked } }); say(d.flag === 'open' ? (t.checked ? 'المحل مفتوح' : 'المحل مقفل') : (t.checked ? 'التوصيل شغال' : 'التوصيل متوقف')); }
+    else if ('img' in d) { const f = t.files[0]; if (!f) return; let b; try { b = await createImageBitmap(f); } catch { return say('ما قدرنا نفتح الصورة، جرب صورة JPG أو PNG', true); } const c = document.createElement('canvas'), k = Math.min(b.width, b.height), z = d.img ? Math.min(1, 900 / Math.max(b.width, b.height)) : 0; c.width = z ? b.width * z : 600; c.height = z ? b.height * z : 600; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); if (z) x.drawImage(b, 0, 0, c.width, c.height); else x.drawImage(b, (b.width - k) / 2, (b.height - k) / 2, k, k, 0, 0, 600, 600); const u = c.toDataURL('image/jpeg', .8); if (z) D[d.img] = u; else if (E) { E.img = u; E.touched = true; } last = ''; draw(where); }
+  } catch (x) { say(text(x), true); if (d.price) t.value = one(d.price)?.p || ''; if (d.on || d.flag) t.checked = !t.checked; }
+});
+for (const n of ['focusout', 'pointerup', 'pointercancel']) document.addEventListener(n, () => setTimeout(() => { if (late && here()) { late = false; draw(where, true); } }, 160));
+addEventListener('storage', e => { if (demo && location.hash.startsWith('#shop') && e.key === 'swan-trial-2') load(); });
+setInterval(() => { if (location.hash.startsWith('#shop') && (demo || key)) load(); }, 6000);
+addEventListener('hashchange', () => { if ((demo || key) && location.hash.startsWith('#shop')) load(); else if (!location.hash.startsWith('#shop')) look(); });
+return { draw };
+})();
