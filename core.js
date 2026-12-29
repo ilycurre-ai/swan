@@ -112,9 +112,11 @@ function topup(st, uid, a, now) {
   if (!st.shop.wallet || !st.shop.online) bad('شحن المحفظة متوقف الحين');
   if (!u.tel) bad('سجل دخولك برقم جوالك قبل تشحن، عشان ما يضيع رصيدك');
   if (!TOPS.includes(a.amt)) bad('اختر مبلغ الشحن');
-  const wait = st.orders.filter(o => o.uid === uid && o.how === 'top' && live(o)), sum = wait.reduce((n, o) => n + o.total, 0);
+  const mineLive = f => st.orders.filter(o => o.uid === uid && live(o) && f(o)), add = l => l.reduce((n, o) => n + o.total, 0);
+  const wait = mineLive(o => o.how === 'top'), held = add(mineLive(o => o.pay === 'wallet'));       // a cancelled order puts its money back, so it counts
   if (wait.length >= 3) bad('عندك شحن ما اكتمل، كمّله أو ألغه');
-  if ((u.bal || 0) + sum + a.amt > MAXBAL) bad(`أكثر رصيد تحمله المحفظة ${MAXBAL} ريال`);
+  if ((u.bal || 0) + held + a.amt > MAXBAL) bad(`أكثر رصيد تحمله المحفظة ${MAXBAL} ريال${held ? '، ونحسب معه طلباتك الشغالة' : ''}`);
+  if ((u.bal || 0) + held + add(wait) + a.amt > MAXBAL) bad('عندك شحن ما اكتمل، كمّله أو ألغه');
   const o = { id: ++st.seq, uid, key: str(a.key, 60), at: now, st: 'wait', how: 'top', pay: 'online', paid: false, wait: 0, lines: [], sum: a.amt, fee: 0, total: a.amt, earn: 0, cost: 0 };
   st.orders.push(o); return o;
 }
@@ -155,6 +157,7 @@ function customer(st, uid, a, now) {
   if (a.do === 'cancel') { const o = mine(st, uid, a.id); if (o.st === 'no') return o; if (!['wait', 'new'].includes(o.st)) bad('بدأنا نجهز طلبك، كلم المحل للإلغاء'); cancel(st, o, 'me'); return o; }
   if (a.do === 'profile') { const u = user(st, uid); u.name = str(a.name, 40) || bad('اكتب اسمك'); u.phone = u.tel || phone(a.phone); return u; }
   if (a.do === 'forget') {
+    if (st.orders.some(o => o.uid === uid && live(o) && o.how === 'top')) bad('عندك شحن محفظة ما اكتمل، كمّله أو ألغه قبل حذف الحساب');
     if (st.orders.some(o => o.uid === uid && live(o))) bad('عندك طلب شغال، استلمه أو ألغه قبل حذف الحساب');
     if (st.users[uid]?.bal > 0 && a.lose !== st.users[uid].bal) bad('باقي في محفظتك رصيد، أكد إنك تتنازل عنه');
     delete st.users[uid]; for (const k in st.logins) if (st.logins[k] === uid) delete st.logins[k];
@@ -163,6 +166,9 @@ function customer(st, uid, a, now) {
   }
   bad('طلب غير معروف');
 }
+// The cashier runs the orders, marks items sold out and pauses the shop. Prices, settings and sales are the owner's.
+const only = (v, ks) => !!v && typeof v === 'object' && Object.keys(v).every(k => ks.includes(k));
+const may = (role, a) => role === 'owner' || ['look', 'next', 'back', 'no'].includes(a.do) || a.do === 'item' && !!a.item?.id && only(a.item, ['id', 'on']) || a.do === 'shop' && only(a.shop, ['open']);
 // Everything the shop may do.
 function owner(st, a, now) {
   if (a.do === 'next') {
@@ -184,15 +190,15 @@ function owner(st, a, now) {
   if (a.do === 'no') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); cancel(st, o, 'shop'); return o; }
   if (a.do === 'refunded') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); if (o.refund) o.refund = 'done'; return o; }
   if (a.do === 'item') {
-    const v = a.item || {}, x = {
+    let i = a.item?.id && st.items.find(y => y.id === a.item.id);
+    if (a.item?.id && !i) bad('الصنف انحذف');
+    const v = { ...i, ...a.item }, x = {                                  // an edit may send only what it changes
       n: str(v.n, 40) || bad('اكتب اسم الصنف'), d: str(v.d, 120), c: str(v.c, 24) || bad('اكتب القسم'),
       p: str(v.p, 9) === '' ? 0 : num(v.p, 0, 9999, 'اكتب السعر رقم من 0 إلى 9999'),
       x: int(v.x || 0, 0, 9999, 'اكتب النقاط رقم صحيح من 0 إلى 9999'), r: int(v.r || 0, 0, 99999, 'اكتب نقاط الاستبدال رقم صحيح من 0 إلى 99999'),
       o: str(v.o, 400), on: !!v.on };
     options(x.o);
-    if (v.img !== undefined) x.img = image(v.img);
-    let i = v.id && st.items.find(y => y.id === v.id);
-    if (v.id && !i) bad('الصنف انحذف');
+    if (a.item?.img !== undefined) x.img = image(a.item.img);
     if (!i && v.key) i = st.items.find(y => y.key === v.key);         // same new item sent twice
     if (!i) { i = { id: 'i' + (++st.iseq), img: '', key: str(v.key, 60) }; st.items.push(i); }
     return Object.assign(i, x);
@@ -222,10 +228,16 @@ function seen(st, uid) {
   const u = st.users[uid] || { name: '', phone: '', pts: 0, bal: 0 };
   return { shop: st.shop, items: st.items.filter(i => i.on), me: u, orders: st.orders.filter(o => uid && o.uid === uid).slice(-30).reverse().map(o => ({ ...strip(o), key: o.key })) };      // the key lets a client find an order whose answer got lost
 }
-function board(st, now) {
+function board(st, now, role = 'owner') {
   const day = t => new Date(t + 108e5).toISOString().slice(0, 10);      // Riyadh day
   const all = st.orders.filter(o => o.st === 'done' && day(o.done) === day(now)), today = all.filter(o => o.how !== 'top'), add = (l, k = 'total') => money(l.reduce((a, o) => a + o[k], 0));
-  return { shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && (o.how !== 'top' || o.refund === 'due') && (live(o) || o.refund === 'due' || now - o.at < 1728e5)).map(strip), today: { n: today.length, sum: add(today), top: add(all.filter(o => o.how === 'top')) } };
+  const t0 = Date.parse(day(now)) - 108e5, sales = st.orders.filter(o => o.st === 'done' && o.how !== 'top' && o.done > t0 - 29 * 864e5), best = {};
+  for (const o of sales) for (const l of o.lines) best[l.n] = (best[l.n] || 0) + l.q;
+  const stats = role !== 'owner' ? undefined : {
+    week: [0, 1, 2, 3, 4, 5, 6].map(k => { const l = sales.filter(o => day(o.done) === day(now - k * 864e5)); return { t: now - k * 864e5, n: l.length, sum: add(l) }; }),
+    month: { n: sales.length, sum: add(sales) }, best: Object.entries(best).sort((a, b) => b[1] - a[1]).slice(0, 5),
+    pay: ['later', 'online', 'wallet'].map(k => [k, add(today.filter(o => o.pay === k))]), people: Object.keys(st.users).length };
+  return { role, stats, cashier: !!st.cashier, shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && (o.how !== 'top' || o.refund === 'due') && (live(o) || o.refund === 'due' || now - o.at < 1728e5)).map(strip), today: { n: today.length, ...(stats && { sum: add(today), top: add(all.filter(o => o.how === 'top')) }) } };
 }
 function seed() {
   const I = (id, c, n, d, p, x, r, o = '', img = id) => ({ id, c, n, d, p, x, r, o, img: `img/${img}.jpg`, on: true });
@@ -261,6 +273,6 @@ function seed() {
       I('box', 'بوكس القهوة', 'بوكس قهوة', 'قهوة مختصة للاجتماعات والضيافة', 39, 39, 0),
     ] };
 }
-root.Core = { customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO, TOPS, who, signin, signout, digits };
+root.Core = { may, customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO, TOPS, who, signin, signout, digits };
 if (typeof module === 'object') module.exports = root.Core;
 })(typeof window === 'object' ? window : globalThis);

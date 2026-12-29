@@ -19,7 +19,7 @@ const address = () => esc(V.shop.addr), map = () => esc(V.shop.map || 'https://w
 const fresh = () => { const id = [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join(''); put('swan-id', id); return id; };
 let uid = get('swan-id') || fresh();
 const hold = { down: false };           // no redraw while a finger is on the screen: it would take the button away
-let shown = 0;
+let shown = { all: 0, pay: '' };       // what the button said when it was tapped
 let L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }, V = null, P = null, err = null, last = '', late = false, busy = false, off = false;
 const keep = () => put('swan-cart', L);
 
@@ -29,7 +29,10 @@ const trial = { read() { const s = get(DB), n = C.seed(); Object.assign(n.shop, 
 async function call(who, a, key) {
   if (demo) {
     const st = trial.read(), now = Date.now(), my = C.who(st, uid); let r;
-    if (who === 'owner') r = a.do === 'look' ? null : C.owner(st, a, now);
+    const role = route()[0] === 'cashier' ? 'cashier' : 'owner'; let code;
+    if (who === 'owner' && !C.may(role, a)) { const e = new Error('هذي لصاحب المحل بس'); e.user = true; throw e; }
+    if (a.do === 'cashier') { code = a.off ? '' : 'swan-cashier'; st.cashier = code; }
+    else if (who === 'owner') r = a.do === 'look' ? null : C.owner(st, a, now);
     else if (a.do === 'code') { r = C.phone(a.phone); r = null; }
     else if (a.do === 'login') { if (C.digits(a.code) !== '123456') { const e = new Error('الرمز غير صحيح'); e.user = true; throw e; } C.signin(st, uid, C.phone(a.phone), 'a' + uid + now, now); }
     else if (a.do === 'logout') C.signout(st, uid);
@@ -37,7 +40,7 @@ async function call(who, a, key) {
     else if (a.do !== 'look' && a.do !== 'check') r = C.customer(st, my, a, now);
     for (const o of st.orders) if (o.refund === 'due') o.refund = 'done';
     if (a.do !== 'look' && a.do !== 'check') trial.write(st);
-    return { view: who === 'owner' ? C.board(st, now) : C.seen(st, C.who(st, uid)), id: r?.id };
+    return { view: who === 'owner' ? C.board(st, now, role) : C.seen(st, C.who(st, uid)), id: r?.id, code };
   }
   let res, j;
   try { res = await fetch(`${CFG.api || ''}/api/${who}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (who === 'owner' ? key : uid) }, body: JSON.stringify(a), signal: AbortSignal.timeout?.(20000) }); j = await res.json(); }
@@ -54,7 +57,8 @@ function take(v) {
   const was = V; V = v; off = false;
   if (!demo) V.items = V.items.filter(C.sells);
   const mine = L.key && V.orders.find(o => o.key === L.key);         // it did reach the shop, only the answer got lost
-  if (mine) { sent(); if (!busy && route()[0] === 'cart') { say('طلبك وصل المحل'); setTimeout(() => go('track-' + mine.id)); } }
+  if (mine?.st === 'no' && mine.by === 'time') { delete L.key; delete L.tried; keep(); say('انتهى وقت الدفع، وسلتك باقية. أرسلها من جديد', true); }
+  else if (mine) { sent(); if (!busy && route()[0] === 'cart') { say(mine.st === 'wait' ? 'طلبك محفوظ، باقي الدفع' : 'طلبك وصل المحل'); setTimeout(() => go('track-' + mine.id)); } }
   if (was) for (const l of L.cart) { const a = was.items.find(i => i.id === l.id), b = item(l.id); if (a && b?.p && a.p && a.p !== b.p) say(`سعر ${b.n} صار ${plain(b.p)}`, true); }
   if (was) for (const o of V.orders) { const b = was.orders.find(x => x.id === o.id); if (b && b.st !== o.st && ['ready', 'road', 'no'].includes(o.st)) news(o); }
   for (const k of ['name', 'phone', 'pn', 'pl', 'car', 'addr']) if (V.me[k] && L.f[k] === undefined) L.f[k] = V.me[k];
@@ -69,6 +73,7 @@ async function look() { const seen = acts; try { const r = await call('customer'
 
 /* ---- small helpers ---- */
 const route = () => { const h = location.hash.slice(1) || 'home', i = h.indexOf('-'); return i < 0 ? [h] : [h.slice(0, i), h.slice(i + 1)]; };
+const staff = () => ['shop', 'cashier'].includes(route()[0]);
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
 function say(t, bad) { const m = $('#msg'); say.at = Date.now(); m.textContent = t; m.className = bad ? 'bad' : ''; clearTimeout(say.t); say.t = setTimeout(() => m.textContent = '', bad ? 6000 : 2500); }
 function ask(title, text, yes) { const d = $('#ask'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.showModal(); return new Promise(r => { d.onclick = e => { const b = e.target.closest('button'); if (b) d.close(b.value); }; d.onclose = () => r(d.returnValue === 'yes'); }); }
@@ -101,8 +106,8 @@ const ways = () => !V.shop.online ? [] : [V.shop.apay && /iPhone|iPad|Mac/.test(
 const way = () => ways().find(w => w.k === L.pay) || ways()[0];
 const pick = (k, n, d, on, x = '') => `<label class="pick"><input type="radio" name="pay" id="pay-${k}" data-p="${k}" ${x} ${on ? 'checked' : ''}><span>${n}<small>${d}</small></span></label>`;
 const purse = () => V.shop.wallet || V.me.bal > 0;
-// How this total will really be paid: a choice that no longer works falls back to paying on receipt.
-const pay = all => !all ? 'later' : L.pay === 'wallet' && purse() && V.me.bal >= all ? 'wallet' : ways().some(w => w.k === L.pay) ? 'online' : 'later';
+// How this total will really be paid. '' = the choice no longer works, and the customer has to pick again.
+const pay = all => !all || L.pay === 'later' ? 'later' : L.pay === 'wallet' && purse() && V.me.bal >= all ? 'wallet' : ways().some(w => w.k === L.pay) ? 'online' : '';
 let amt = 50, otp = null, after = 'me';
 const live = () => V.orders.filter(C.live);
 const S = {
@@ -146,6 +151,7 @@ const S = {
     const h = V.orders.filter(o => o.paid && (o.how === 'top' && o.st === 'done' || o.pay === 'wallet'));
     return `${top('محفظتك', 'me')}<div class="purse full"><span>رصيدك</span><b>${sar(V.me.bal || 0)}</b></div><p class="soft" style="margin-top:12px">اشحنها مرة وادفع منها طلباتك بضغطة. الرصيد تصرفه عندنا بس، وما ينسحب نقد.</p>
     ${V.shop.wallet && V.shop.online && !V.me.tel ? '<p class="warn">سجل دخولك برقم جوالك قبل تشحن، عشان يبقى رصيدك لك لو غيرت جوالك.</p><button class="btn" style="margin-top:16px" data-a="tologin">سجل دخولك</button>' : V.shop.wallet && V.shop.online ? `<section><h2>اشحن</h2><div class="pills">${C.TOPS.map(n => `<label><input type="radio" name="amt" id="amt${n}" data-amt="${n}" ${amt === n ? 'checked' : ''}><span>${plain(n)}</span></label>`).join('')}</div><div style="margin-top:16px">${ways().map(w => pick(w.k, w.n, w.d, way().k === w.k)).join('')}</div><button class="btn" style="margin-top:20px" data-a="topup">اشحن ${plain(amt)}</button></section>` : '<p class="warn">الشحن متوقف الحين، ورصيدك تقدر تدفع منه.</p>'}
+    ${V.orders.some(o => o.how === 'top' && o.st === 'wait') ? `<section class="list"><h2>شحن ما اكتمل</h2>${V.orders.filter(o => o.how === 'top' && o.st === 'wait').map(o => `<a href="#track-${o.id}"><span>${plain(o.total)}، بانتظار الدفع</span>${ico('go')}</a>`).join('')}</section>` : ''}
     ${h.length ? `<section class="list"><h2>الحركات</h2>${h.map(o => { const plus = o.how === 'top' || o.st === 'no'; return `<a href="#track-${o.id}"><span>${o.how === 'top' ? 'شحن' : o.st === 'no' ? `طلب ${o.id} ملغي ورجع مبلغه` : `طلب رقم ${o.id}`}</span><span dir="ltr" class="num">${o.how !== 'top' && o.st === 'no' ? '0' : (plus ? '+' : '-') + o.total}</span></a>`; }).join('')}</section>` : ''}`;
   },
   pay(id) {
@@ -190,21 +196,21 @@ const S = {
 function bar() {
   const [r, id] = route(); let h = '', low = false;
   if (r === 'item' || r === 'gift') { const i = item(id), g = r === 'gift'; low = true; if (i && P && !(g && !(i.r > 0 && C.sells(i)))) { const x = i.p ? C.price(V, [{ id, q: P.q, o: P.o, g }]) : 0; h = x ? `<button class="btn" data-a="add"><span>${g ? 'أضف المكافأة' : 'أضف للسلة'}</span><span>${g && !x.sum ? 'مجاناً' : plain(x.sum)}</span></button>` : '<button class="btn mid" disabled>ما ينطلب قبل يحدد المحل سعره</button>'; } }
-  else if (r === 'cart' && L.cart.length) { const t = total(); low = true; shown = t.all; h = `${err && !err.k ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}<button class="btn" data-a="send" ${busy || !V.shop.open ? 'disabled' : ''}><span>${!V.shop.open ? 'المحل مقفل الحين' : busy ? 'نرسل طلبك' : pay(t.all) === 'online' ? L.pay === 'online' ? 'ادفع بالبطاقة' : 'ادفع بـ ' + way().n : 'أرسل الطلب'}</span><span>${plain(t.all)}</span></button>`; }
+  else if (r === 'cart' && L.cart.length) { const t = total(); low = true; const how = pay(t.all); shown = { all: t.all, pay: how }; h = `${err && !err.k ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}<button class="btn" data-a="send" ${busy || !V.shop.open || !how ? 'disabled' : ''}><span>${!V.shop.open ? 'المحل مقفل الحين' : busy ? 'نرسل طلبك' : !how ? 'اختر طريقة الدفع' : how === 'wallet' ? 'ادفع من المحفظة' : how === 'online' ? L.pay === 'online' ? 'ادفع بالبطاقة' : 'ادفع بـ ' + way().n : 'أرسل الطلب'}</span><span>${plain(t.all)}</span></button>`; }
   else if (['home', 'order', 'rewards'].includes(r) && L.cart.length) h = `<a class="btn" href="#cart"><span>سلتك (${count()})</span><span>${plain(total().sum)}</span></a>`;
   $('#bar').className = low ? 'low' : ''; if ($('#bar').innerHTML !== h) $('#bar').innerHTML = h;
 }
 function tabs() {
-  const r = route()[0], hide = ['item', 'gift', 'cart', 'shop', 'pay'].includes(r); $('#tabs').hidden = hide;
+  const r = route()[0], hide = ['item', 'gift', 'cart', 'shop', 'cashier', 'pay'].includes(r); $('#tabs').hidden = hide;
   const cur = { track: 'home', privacy: 'me', wallet: 'me', login: 'me' }[r] || r;
   $('#tabs').innerHTML = [['home', 'الرئيسية', 'home'], ['order', 'اطلب', 'order'], ['rewards', 'المكافآت', 'gift'], ['me', 'حسابي', 'me']].map(([h, n, i]) => `<a href="#${h}" ${cur === h ? 'aria-current="page"' : ''}>${ico(i)}${n}</a>`).join('');
 }
 function draw(quiet) {
   const [r, id] = route(), m = $('#app');
-  $('#off').hidden = !off || !V || r === 'shop';
-  if (demo) { const h = `<div><span>نسخة تجربة</span><span class="seg"><button data-a="to" data-v="home" aria-pressed="${r !== 'shop'}">الزبون</button><button data-a="to" data-v="shop" aria-pressed="${r === 'shop'}">المحل</button></span></div>`; if ($('#trial').innerHTML !== h) $('#trial').innerHTML = h; }
-  tabs(); m.classList.toggle('wide', r === 'shop');
-  if (r === 'shop' && window.Shop) { $('#bar').innerHTML = ''; $('#bar').className = ''; last = ''; return window.Shop.draw(id, quiet); }
+  $('#off').hidden = !off || !V || staff();
+  if (demo) { const h = `<div><span>نسخة تجربة</span><span class="seg"><button data-a="to" data-v="home" aria-pressed="${!staff()}">الزبون</button><button data-a="to" data-v="cashier" aria-pressed="${r === 'cashier'}">الكاشير</button><button data-a="to" data-v="shop" aria-pressed="${r === 'shop'}">المالك</button></span></div>`; if ($('#trial').innerHTML !== h) $('#trial').innerHTML = h; }
+  tabs(); m.classList.toggle('wide', staff());
+  if (staff() && window.Shop) { $('#bar').innerHTML = ''; $('#bar').className = ''; last = ''; return window.Shop.draw(id, quiet); }
   if (!V) return;
   if (quiet && (hold.down || /INPUT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.type !== 'radio')) { late = true; return; }
   prune(); if (!V.shop.delivery && L.how === 'go') L.how = 'in';
@@ -243,17 +249,18 @@ const A = {
   gift(b) { const i = item(b.dataset.id); if (!(i?.r > 0)) return draw(); if (i.o) return go('gift-' + i.id); add(i.id, 1, [], true); say(`أضفنا ${i.n} لسلتك`); draw(); },
   again(b) { const o = V.orders.find(o => o.id === +b.dataset.id); let miss = 0; for (const l of o.lines) { const i = item(l.id); if (!C.sells(i)) { miss++; continue; } if (!C.choose(i, l.o)) { miss++; continue; } add(l.id, l.q, l.o); } if (miss) say('بعض الأصناف أو خياراتها تغيرت، راجع سلتك', true); go('cart'); },
   async send() {
-    if (busy) return; const t = { all: shown }, f = L.f, how = pay(t.all), online = how === 'online';
+    if (busy) return; const t = shown, f = L.f, how = t.pay, online = how === 'online';
     const a = { do: 'order', how: L.how, lines: L.cart, wait: L.wait, pay: how, total: t.all, cost: spent(), name: f.name, phone: f.phone, note: f.note, ...(L.how === 'car' && { pn: f.pn, pl: f.pl, car: f.car }), ...(L.how === 'go' && { addr: f.addr, lat: f.lat, lng: f.lng }) };
     if (!L.key) { delete L.tried; L.key = Math.random().toString(36).slice(2) + Date.now().toString(36); keep(); }     // one cart, one key: kept until the order is known to exist
     a.key = L.key;
     busy = true; err = null; bar();
     try {
-      if (L.tried) { await look(); if (!L.key) { busy = false; const o = V.orders.find(o => o.key === a.key); say('طلبك الأول وصل المحل، هذا هو', true); return go(o ? 'track-' + o.id : 'home'); } }
+      if (L.tried) { await look(); if (!L.key) { busy = false; const o = V.orders.find(o => o.key === a.key); if (o?.st === 'no' && L.cart.length) return draw(); say('طلبك الأول وصل المحل، هذا هو', true); return go(o ? 'track-' + o.id : 'home'); } }
       N?.LocalNotifications?.requestPermissions?.().catch(() => {});
       const r = await act({ ...a, key: L.key }); sent(); busy = false; soon();
       if (online) await openPay(r.id, r.url); else go('track-' + r.id);
-    } catch (e) { busy = false; if (e.net) { L.tried = true; keep(); } if (/رصيد|الأسعار تحدثت|غير متوفر|تغيرت|نقاطك|مقفل|متوقف/.test(e.message)) await look(); fail(e); }
+    } catch (e) { busy = false; const got = !L.key && V.orders.find(o => o.key === a.key); if (got && got.st !== 'no') return go('track-' + got.id);      // a refresh found the order before the answer was lost
+      if (e.net) { L.tried = true; keep(); } if (/رصيد|الأسعار تحدثت|غير متوفر|تغيرت|نقاطك|مقفل|متوقف/.test(e.message)) await look(); fail(e); }
   },
   async topay(b) { const r = await act({ do: 'check', id: +b.dataset.id }); if (V.orders.find(o => o.id === +b.dataset.id)?.st === 'wait') await openPay(+b.dataset.id, r.url); else draw(); },
   async simpay(b) { await act({ do: 'simpay', id: +b.dataset.id }); if (order(b.dataset.id).how !== 'top') return go('track-' + b.dataset.id); go('wallet'); say('انشحنت محفظتك'); },
@@ -282,23 +289,23 @@ let tapping = false, tap = {};
 // A quick second tap must not hit whatever the next screen put under the finger.
 document.addEventListener('click', e => { const n = Date.now(), near = Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 24; if (e.detail && near && n - tap.t < 450 && draw.at >= tap.t) { e.preventDefault(); e.stopPropagation(); } else tap = { x: e.clientX, y: e.clientY, t: n }; }, true);
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-a]'); if (!b || b.disabled || route()[0] === 'shop' && !A[b.dataset.a]) return;
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled || staff() && !A[b.dataset.a]) return;
   const f = A[b.dataset.a]; if (!f || tapping) return;
   const slow = f.constructor.name === 'AsyncFunction'; tapping = slow;
   try { await f(b, e); } catch (x) { say(text(x), true); if (!x.net) look(); } finally { tapping = false; }
 });
 document.addEventListener('keydown', e => { const a = e.key === 'Enter' && e.target.dataset?.enter; if (a) { e.preventDefault(); $(`[data-a=${a}]`)?.click(); } });
-document.addEventListener('input', e => { const t = e.target, d = t.dataset; if (route()[0] === 'shop') return; if (t.id === 'otp' && otp) { otp.v = t.value; if (C.digits(t.value).length === 6) $('[data-a=login]').click(); return; } if (d.f) { L.f[d.f] = t.value; keep(); if (err?.k === d.f) { err = null; t.removeAttribute('aria-invalid'); $('#fe')?.remove(); } } if (d.o) { P.o[d.o] = C.options(item(P.id).o)[d.o].c[t.value].n; draw(); } if (d.f === 'addr' && L.f.lat != null) { delete L.f.lat; delete L.f.lng; keep(); late = true; } if (d.amt) { amt = +d.amt; draw(); } if (d.w) { L.wait = +d.w; keep(); } if (d.p) { L.pay = d.p; keep(); draw(); } });
-const flush = () => setTimeout(() => { if (late && !hold.down && route()[0] !== 'shop') { late = false; draw(true); } }, 150);
+document.addEventListener('input', e => { const t = e.target, d = t.dataset; if (staff()) return; if (t.id === 'otp' && otp) { otp.v = t.value; if (C.digits(t.value).length === 6) $('[data-a=login]').click(); return; } if (d.f) { L.f[d.f] = t.value; keep(); if (err?.k === d.f) { err = null; t.removeAttribute('aria-invalid'); $('#fe')?.remove(); } } if (d.o) { P.o[d.o] = C.options(item(P.id).o)[d.o].c[t.value].n; draw(); } if (d.f === 'addr' && L.f.lat != null) { delete L.f.lat; delete L.f.lng; keep(); late = true; } if (d.amt) { amt = +d.amt; draw(); } if (d.w) { L.wait = +d.w; keep(); } if (d.p) { L.pay = d.p; keep(); draw(); } });
+const flush = () => setTimeout(() => { if (late && !hold.down && !staff()) { late = false; draw(true); } }, 150);
 document.addEventListener('focusout', flush);
 for (const n of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(n, () => { hold.down = n === 'pointerdown'; if (!hold.down) flush(); }, true);
 addEventListener('scroll', spy, { passive: true });
 addEventListener('hashchange', () => { A.back.ok = true; err = null; if (route()[0] !== 'item') P = null; draw(); });
-addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && route()[0] !== 'shop') look(); });
-let timer; const soon = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden && route()[0] !== 'shop') await look(); soon(); }, off || V && live().length ? 5000 : 30000); };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && route()[0] !== 'shop') look(); });
+addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && !staff()) look(); });
+let timer; const soon = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden && !staff()) await look(); soon(); }, off || V && live().length ? 5000 : 30000); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !staff()) look(); });
 return {
-  hold, src, text, start() { if (demo) { $('#trial').hidden = false; document.body.classList.add('trial'); const r = () => document.body.style.setProperty('--trial', $('#trial').offsetHeight + 'px'); draw(); r(); addEventListener('resize', r); } N?.App?.addListener?.('backButton', () => history.back()); N?.Browser?.addListener?.('browserFinished', () => look()); if (route()[0] === 'shop') draw(); look().then(soon); },
+  hold, src, text, start() { if (demo) { $('#trial').hidden = false; document.body.classList.add('trial'); const r = () => document.body.style.setProperty('--trial', $('#trial').offsetHeight + 'px'); draw(); r(); addEventListener('resize', r); } N?.App?.addListener?.('backButton', () => history.back()); N?.Browser?.addListener?.('browserFinished', () => look()); if (staff()) draw(); look().then(soon); },
   call, esc, sar, plain, pts, pic, say, ask, look, draw, get, put, demo, ST, HOW
 };
 })();

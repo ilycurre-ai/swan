@@ -87,9 +87,11 @@ dialog{border:0;border-radius:18px;padding:24px;width:min(440px,calc(100vw - 32p
 .plate{display:inline-grid;grid-template-columns:auto auto;border:2px solid var(--ink);border-radius:6px;font-weight:700;font-size:18px;direction:rtl}.plate span{padding:2px 14px}.plate span+span{border-inline-start:2px solid var(--ink)}
 /* trial strip */
 #trial{position:sticky;top:0;z-index:5;background:var(--gold);color:var(--ink);padding:calc(6px + env(safe-area-inset-top)) 14px 6px}#trial>div{max-width:1080px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;font-weight:600}
-#trial .seg{background:rgba(255,255,255,.55);width:180px;flex:none}#trial .seg button{min-height:40px;font-size:14px}
+#trial .seg{background:rgba(255,255,255,.55);width:226px;flex:none;grid-template-columns:repeat(3,1fr)}#trial .seg button{min-height:40px;font-size:14px}
 .trial main{padding-top:14px}.trial .big{padding-top:0}
 /* shop side */
+.lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:start}.lanes section{margin-top:18px}.lanes .o{margin-bottom:14px}@media(max-width:860px){.lanes{grid-template-columns:1fr;gap:0}.lanes .none1{display:none}}
+.sale{font-size:36px;font-weight:700;line-height:1.3}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px;align-items:start}
 .o{border:1.5px solid var(--line);border-radius:14px;padding:16px}.o.new{border-color:var(--ink)}.o.here{border:3px solid var(--gold)}.o .big1{font-size:22px;font-weight:700}.o ul{margin:10px 0;padding:10px 0;list-style:none;border-block:1px solid var(--line)}.o li{padding:3px 0}
 .here1{background:var(--gold);margin:-14px -14px 12px;padding:8px 14px;border-radius:10px 10px 0 0;font-weight:700}
