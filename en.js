@@ -76,7 +76,7 @@ return {
   // Works on markup before it is shown: text between tags, and the three attributes people hear or see. What people typed is left alone: text boxes, and anything wrapped in raw().
   html: h => on() ? h.replace(/(<textarea[^>]*>[^<]*|<bdi data-raw>[^<]*)|(<[^>]*>)|([^<]+)/g, (_, box, tag, text) => text ? one(text) : (box || tag).replace(/ (aria-label|placeholder|alt)="([^"]*)"/g, (_, k, v) => ` ${k}="${one(v)}"`)) : h,
   raw: s => `<bdi data-raw>${esc(String(s))}</bdi>`,
-  own: s => { const t = on() && Object.hasOwn(D, s) ? D[s] : ''; return t ? esc(t) : `<bdi data-raw>${esc(String(s))}</bdi>`; },      // the shop's own sentences: all or nothing
+  own: s => { const t = on() ? own.get(s) ?? (Object.hasOwn(D, s) ? D[s] : '') : ''; return t ? esc(t) : `<bdi data-raw>${esc(String(s))}</bdi>`; },      // the shop's own sentences: all or nothing
   word: s => Object.hasOwn(D, s) ? D[s] : AR.test(s) ? '' : s,
   date: () => on() ? 'en-GB' : 'ar-SA-u-nu-latn-ca-gregory',
   items(l) { for (const i of l) { if (i.en) own.set(i.n, i.en); else own.delete(i.n); if (i.den) own.set(i.d, i.den); else own.delete(i.d); } },

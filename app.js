@@ -133,7 +133,7 @@ const S = {
   item(id, g) {
     const i = item(id); if (!i || g && !(i.r > 0 && C.sells(i))) return `${top('المنيو', 'order')}<div class="empty"><h2>الصنف غير متوفر الحين</h2></div>`;
     if (P?.id !== id || !C.choose(i, P.o)) { if (P?.id === id) say(`خيارات ${i.n} تغيرت، راجع اختيارك`, true); P = { id, q: 1, o: def(i) }; }
-    return `<a class="back float" href="#${g ? 'rewards' : 'order'}" aria-label="رجوع" data-a="back">${ico('back')}</a><div class="big">${pic(i)}</div><div class="row"><h1>${esc(i.n)}</h1><b style="white-space:nowrap;flex:none">${g ? pts(i.r) : i.p ? sar(i.p) : ''}</b></div>${shut()}<p class="soft">${esc(i.d)}</p>${i.x && i.p && !g ? `<p class="sm" style="margin-top:8px">تكسب ${pts(i.x)}</p>` : ''}
+    return `<a class="back float" href="#${g ? 'rewards' : 'order'}" aria-label="رجوع" data-a="back">${ico('back')}</a><div class="big">${pic(i)}</div><div class="row"><h1>${esc(i.n)}</h1><b style="white-space:nowrap;flex:none">${g ? pts(i.r) : i.p ? sar(i.p) : ''}</b></div>${shut()}<p class="soft">${T.own(i.d)}</p>${i.x && i.p && !g ? `<p class="sm" style="margin-top:8px">تكسب ${pts(i.x)}</p>` : ''}
     ${C.options(i.o).map((g, k) => `<fieldset><legend>${esc(g.n)}</legend><div class="pills">${g.c.map((c, j) => `<label><input type="radio" name="o${k}" id="o${k}-${j}" data-o="${k}" value="${j}" ${P.o[k] === c.n ? 'checked' : ''}><span>${esc(c.n)}${c.p ? ` (${plain(c.p)} زيادة)` : ''}</span></label>`).join('')}</div></fieldset>`).join('')}
     ${i.p && !g ? `<div class="row" style="margin-top:26px"><b>الكمية</b><div class="qty"><button data-a="pq" data-v="-1" aria-label="أقل">${ico('minus')}</button><b class="num">${P.q}</b><button data-a="pq" data-v="1" aria-label="أكثر">${ico('plus')}</button></div></div>` : ''}`;
   },

@@ -190,7 +190,7 @@ function owner(st, a, now) {
     delete o[o.st]; o.st = f[k - 1]; return o;
   }
   if (a.do === 'no') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); cancel(st, o, 'shop'); return o; }
-  if (a.do === 'refunded') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); if (o.twice) delete o.twice; else if (o.refund) o.refund = 'done'; return o; }
+  if (a.do === 'refunded') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); if (Array.isArray(a.ids)) { o.twice = (o.twice || []).filter(x => !a.ids.includes(x)); if (!o.twice.length) delete o.twice; } else if (o.refund) o.refund = 'done'; return o; }        // only the payments he was shown
   if (a.do === 'item') {
     let i = a.item?.id && st.items.find(y => y.id === a.item.id);
     if (a.item?.id && !i) bad('الصنف انحذف');
