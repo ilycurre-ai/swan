@@ -69,7 +69,7 @@ function sent() { L.cart = []; delete L.key; delete L.tried; for (const k of ['n
 function news(o) {
   if (o.st === 'no' && o.by === 'me') return;
   say(`${ST[o.st]}، رقم ${o.id}`); N?.Haptics?.notification?.({ type: 'SUCCESS' }).catch(() => {});
-  N?.LocalNotifications?.schedule?.({ notifications: [{ id: o.id, title: T.tr('سوان'), body: T.tr(`${ST[o.st]}، رقم ${o.id}`) }] }).catch(() => {});
+  N?.LocalNotifications?.schedule?.({ notifications: [{ id: o.id, isExactNotification: false, title: T.tr('سوان'), body: T.tr(`${ST[o.st]}، رقم ${o.id}`) }] }).catch(() => {});
 }
 let looks = 0, shownLook = 0;
 async function look() { const seen = acts, n = ++looks; try { const r = await call('customer', { do: route()[0] === 'track' && +route()[1] && (!V || V.orders.find(o => o.id === +route()[1])?.st === 'wait') ? 'check' : 'look', id: +route()[1] || undefined }); if (seen !== acts || n < shownLook) return; shownLook = n; take(r.view); draw(true); } catch (e) { if (e.user && V === null && route()[0] === 'track') return go('home'), look(); off = true; draw(true); if (!V) $('#app').innerHTML = T.html(`<div class="empty"><h1>ما قدرنا نفتح المنيو</h1><p class="soft">${esc(e.message)}</p><button class="btn" data-a="retry">جرب مرة ثانية</button></div>`); } }
@@ -144,7 +144,7 @@ const S = {
     <a class="link" href="#order">أضف صنف ثاني</a>
     <section><h2>كيف تستلم؟</h2>${how()}${L.how === 'in' ? `<p class="soft" style="margin-top:12px">${address()}</p>` : ''}
     ${L.how === 'car' ? `<p class="soft" style="margin-top:12px">نطلعه لسيارتك عند المحل. إذا وصلت اضغط «وصلت» من صفحة الطلب.</p><div class="two">${F('pn', 'أرقام اللوحة', 'inputmode="numeric" maxlength="6" placeholder="1234"')}${F('pl', 'حروف اللوحة', 'maxlength="8" placeholder="ا ب د" autocapitalize="characters"')}</div>${F('car', 'السيارة ولونها', 'maxlength="40" placeholder="كامري بيضاء"')}` : ''}
-    ${L.how === 'go' ? `<label class="f"><span>العنوان</span><textarea id="f-addr" data-f="addr" maxlength="200" placeholder="الحي والشارع ووصف البيت" ${err?.k === 'addr' ? 'aria-invalid="true" aria-describedby="fe"' : ''}>${esc(f.addr)}</textarea></label>${err?.k === 'addr' ? `<p class="err" id="fe" role="alert">${esc(err.t)}</p>` : ''}<button class="link" data-a="loc">${f.lat != null ? 'الموقع مرفق، حدّثه' : 'أرفق موقعي الحالي'}</button>${f.lat != null ? ' <button class="link" data-a="noloc" style="margin-inline-start:16px">شيل الموقع</button>' : ''}<p class="sm soft">التوصيل داخل طريف، رسومه ${plain(V.shop.fee)}${V.shop.min ? ` وأقل طلب ${plain(V.shop.min)}` : ''}.</p>` : ''}</section>
+    ${L.how === 'go' ? `<label class="f"><span>العنوان</span><textarea id="f-addr" data-f="addr" maxlength="200" placeholder="الحي والشارع ووصف البيت" ${err?.k === 'addr' ? 'aria-invalid="true" aria-describedby="fe"' : ''}>${esc(f.addr)}</textarea></label>${err?.k === 'addr' ? `<p class="err" id="fe" role="alert">${esc(err.t)}</p>` : ''}${N && !N.Geolocation ? '' : `<button class="link" data-a="loc">${f.lat != null ? 'الموقع مرفق، حدّثه' : 'أرفق موقعي الحالي'}</button>`}${f.lat != null ? ' <button class="link" data-a="noloc" style="margin-inline-start:16px">شيل الموقع</button>' : ''}<p class="sm soft">التوصيل داخل طريف، رسومه ${plain(V.shop.fee)}${V.shop.min ? ` وأقل طلب ${plain(V.shop.min)}` : ''}.</p>` : ''}</section>
     <section><h2>متى تبيه؟</h2><div class="pills">${C.WHEN.map(w => `<label><input type="radio" name="wait" id="w${w}" data-w="${w}" ${L.wait === w ? 'checked' : ''}><span>${w ? `بعد ${w} دقيقة` : 'أول ما يجهز'}</span></label>`).join('')}</div></section>
     <section><h2>بياناتك</h2>${F('name', 'الاسم', 'autocomplete="name" maxlength="40"')}${F('phone', 'رقم الجوال', 'type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"')}<label class="f"><span>ملاحظة للمحل (اختياري)</span><input id="f-note" data-f="note" value="${esc(f.note)}" maxlength="200"></label></section>
     ${t.all ? `<section><h2>الدفع</h2>${ways().map(w => pick(w.k, w.n, w.d, pay(t.all) === 'online' && way().k === w.k)).join('')}${purse() ? `<div class="row">${pick('wallet', 'المحفظة', `رصيدك ${plain(V.me.bal || 0)}${V.me.bal >= t.all ? '' : '، ما يكفي'}`, pay(t.all) === 'wallet', V.me.bal >= t.all ? '' : 'disabled')}${V.shop.wallet && V.shop.online && !(V.me.bal >= t.all) ? '<a class="link" href="#wallet">اشحنها</a>' : ''}</div>` : ''}${pick('later', 'الدفع عند الاستلام', 'كاش أو شبكة', pay(t.all) === 'later')}</section>` : ''}
@@ -239,7 +239,7 @@ function fail(e) { err = { t: text(e), k: FIELD.find(f => f[0].test(e.message))?
 async function openPay(id, url) {
   if (demo) return go('pay-' + id);
   go('track-' + id); if (!url) return;
-  if (N?.Browser) await N.Browser.open({ url }); else location.href = url;
+  if (N?.Browser) await N.Browser.open({ url }); else { put('swan-pay', id); location.href = url; }
 }
 const A = {
   retry: () => look(), lang() { T.flip(); draw(); $('#msg').textContent = ''; if (staff()) return; document.title = T.on() ? 'Swan' : 'سوان'; document.querySelector('[data-a=lang]')?.focus({ preventScroll: true }); }, to: b => go(b.dataset.v), back(b, e) { if (history.length > 1 && A.back.ok) { e.preventDefault(); history.back(); } },
@@ -309,7 +309,7 @@ addEventListener('storage', e => { if (e.key === 'swan-id') return location.relo
 let timer; const soon = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden && !staff()) await look(); soon(); }, off || V && live().length ? 5000 : 30000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !staff()) look(); });
 return {
-  hold, src, text, start() { if (demo) { $('#trial').hidden = false; document.body.classList.add('trial'); const r = () => document.body.style.setProperty('--trial', $('#trial').offsetHeight + 'px'); draw(); r(); addEventListener('resize', r); } N?.App?.addListener?.('backButton', () => history.back()); N?.Browser?.addListener?.('browserFinished', () => look()); if (staff()) draw(); look().then(soon); },
+  hold, src, text, start() { if (demo) { $('#trial').hidden = false; document.body.classList.add('trial'); const r = () => document.body.style.setProperty('--trial', $('#trial').offsetHeight + 'px'); draw(); r(); addEventListener('resize', r); } N?.App?.addListener?.('backButton', e => $('#ask').open ? $('#ask').close() : e.canGoBack ? history.back() : N.App.exitApp()); N?.Browser?.addListener?.('browserFinished', () => look()); if (staff()) draw(); look().then(soon); },
   call, esc, sar, plain, pts, pic, say, ask, look, draw, get, put, demo, ST, HOW
 };
 })();
