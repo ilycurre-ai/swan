@@ -190,7 +190,7 @@ function owner(st, a, now) {
     delete o[o.st]; o.st = f[k - 1]; return o;
   }
   if (a.do === 'no') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); cancel(st, o, 'shop'); return o; }
-  if (a.do === 'refunded') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); if (o.refund) o.refund = 'done'; return o; }
+  if (a.do === 'refunded') { const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'); if (o.twice) delete o.twice; else if (o.refund) o.refund = 'done'; return o; }
   if (a.do === 'item') {
     let i = a.item?.id && st.items.find(y => y.id === a.item.id);
     if (a.item?.id && !i) bad('الصنف انحذف');
@@ -230,6 +230,7 @@ function seen(st, uid) {
   const u = st.users[uid] || { name: '', phone: '', pts: 0, bal: 0 };
   return { shop: st.shop, items: st.items.filter(i => i.on), me: u, orders: st.orders.filter(o => uid && o.uid === uid).slice(-30).reverse().map(o => ({ ...strip(o), key: o.key })) };      // the key lets a client find an order whose answer got lost
 }
+const back = o => ['due', 'sent'].includes(o.refund);        // money that has not reached the customer yet
 function board(st, now, role = 'owner') {
   const day = t => new Date(t + 108e5).toISOString().slice(0, 10);      // Riyadh day
   const all = st.orders.filter(o => o.st === 'done' && day(o.done) === day(now)), today = all.filter(o => o.how !== 'top'), add = (l, k = 'total') => money(l.reduce((a, o) => a + o[k], 0));
@@ -239,7 +240,7 @@ function board(st, now, role = 'owner') {
     week: [0, 1, 2, 3, 4, 5, 6].map(k => { const l = sales.filter(o => day(o.done) === day(now - k * 864e5)); return { t: now - k * 864e5, n: l.length, sum: add(l) }; }),
     month: { n: sales.length, sum: add(sales) }, best: Object.entries(best).sort((a, b) => b[1] - a[1]).slice(0, 5),
     pay: ['later', 'online', 'wallet'].map(k => [k, add(today.filter(o => o.pay === k))]), people: Object.keys(st.users).length };
-  return { role, stats, cashier: !!st.cashier, shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && !(o.st === 'no' && o.pay === 'online' && !o.paid) && (o.how !== 'top' || o.refund === 'due') && (live(o) || o.refund === 'due' || now - o.at < 1728e5)).map(strip), today: { n: today.length, ...(stats && { sum: add(today), top: add(all.filter(o => o.how === 'top')) }) } };
+  return { role, stats, cashier: !!st.cashier, shop: st.shop, items: st.items, orders: st.orders.filter(o => o.st !== 'wait' && !(o.st === 'no' && o.pay === 'online' && !o.paid) && (o.how !== 'top' || back(o)) && (live(o) || back(o) || o.twice || now - o.at < 1728e5)).map(strip), today: { n: today.length, ...(stats && { sum: add(today), top: add(all.filter(o => o.how === 'top')) }) } };
 }
 function seed() {
   const I = (id, c, n, d, p, x, r, o = '', img = id) => ({ id, c, n, d, p, x, r, o, img: `img/${img}.jpg`, on: true });

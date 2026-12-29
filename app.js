@@ -265,7 +265,7 @@ const A = {
     } catch (e) { busy = false; const got = !L.key && V.orders.find(o => o.key === a.key); if (got && got.st !== 'no') return go('track-' + got.id);      // a refresh found the order before the answer was lost
       if (e.net) { L.tried = true; keep(); } if (/رصيد|الأسعار تحدثت|غير متوفر|تغيرت|نقاطك|مقفل|متوقف/.test(e.message)) await look(); fail(e); }
   },
-  async topay(b) { const r = await act({ do: 'check', id: +b.dataset.id }); if (V.orders.find(o => o.id === +b.dataset.id)?.st === 'wait') await openPay(+b.dataset.id, r.url); else draw(); },
+  async topay(b) { const r = await act({ do: 'check', id: +b.dataset.id }); if (V.orders.find(o => o.id === +b.dataset.id)?.st !== 'wait') return draw(); if (!demo && !r.url) return say('تعذر فتح صفحة الدفع وما انسحب منك شي. جرب مرة ثانية', true); await openPay(+b.dataset.id, r.url); },
   async simpay(b) { await act({ do: 'simpay', id: +b.dataset.id }); if (order(b.dataset.id).how !== 'top') return go('track-' + b.dataset.id); go('wallet'); say('انشحنت محفظتك'); },
   async arrive(b) { await act({ do: 'arrive', id: +b.dataset.id }); draw(); },
   async cancel(b) { if (await ask(order(b.dataset.id)?.how === 'top' ? 'تلغي الشحن؟' : 'تلغي الطلب؟', order(b.dataset.id)?.how === 'top' ? 'ما ينسحب منك شي.' : order(b.dataset.id)?.paid ? 'يرجع لك المبلغ كامل.' : 'ما راح يتجهز طلبك.', 'نعم، ألغه')) { await act({ do: 'cancel', id: +b.dataset.id }); go('track-' + b.dataset.id); draw(); } },
