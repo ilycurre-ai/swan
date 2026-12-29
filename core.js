@@ -162,8 +162,15 @@ function customer(st, uid, a, now) {
     if (st.orders.some(o => o.uid === uid && live(o) && o.how === 'top')) bad('عندك شحن محفظة ما اكتمل، كمّله أو ألغه قبل حذف الحساب');
     if (st.orders.some(o => o.uid === uid && live(o))) bad('عندك طلب شغال، استلمه أو ألغه قبل حذف الحساب');
     if (st.users[uid]?.bal > 0 && a.lose !== st.users[uid].bal) bad('باقي في محفظتك رصيد، أكد إنك تتنازل عنه');
+    const wipe = (x, more) => { for (const k of ['name', 'phone', 'plate', 'pn', 'pl', 'car', 'addr', 'lat', 'lng', 'note', ...more]) delete x[k]; }, tel = st.users[uid]?.tel;
+    if (tel) {                                           // a proven number also clears what guests typed with it; their points and money stay
+      const typed = x => !x.tel && x.phone === tel, guest = st.orders.filter(o => o.uid && o.uid !== uid && o.phone === tel && !st.users[o.uid]?.tel);
+      if (guest.some(live)) bad('فيه طلب شغال على رقمك، انتظره يخلص أو كلم المحل، وبعدها احذف الحساب');
+      for (const o of guest) { wipe(o, []); if (st.users[o.uid]) for (const k of ['pn', 'pl', 'car', 'addr']) delete st.users[o.uid][k]; }
+      for (const k in st.users) if (typed(st.users[k])) { wipe(st.users[k], []); st.users[k].name = st.users[k].phone = ''; }
+    }
     delete st.users[uid]; for (const k in st.logins) if (st.logins[k] === uid) delete st.logins[k];
-    for (const o of st.orders) if (o.uid === uid) { for (const k of ['name', 'phone', 'plate', 'car', 'addr', 'lat', 'lng', 'note', 'key']) delete o[k]; o.uid = ''; }
+    for (const o of st.orders) if (o.uid === uid) { wipe(o, ['key']); o.uid = ''; }
     return;
   }
   bad('طلب غير معروف');
@@ -184,7 +191,7 @@ function owner(st, a, now) {
   if (a.do === 'back') {                                 // undo a wrong tap, for two minutes
     const o = st.orders.find(x => x.id === a.id) || bad('الطلب غير موجود'), f = FLOW[o.how], k = f.indexOf(o.st), u = st.users[o.uid];
     if (o.st !== a.from) return o;
-    if (!o.uid) bad('الزبون حذف حسابه، ما ينفع التراجع');
+    if (!o.uid || !o.phone) bad('الزبون حذف حسابه، ما ينفع التراجع');
     if (k < 1 || !(now - o[o.st] < UNDO)) bad('فات وقت التراجع');
     if (o.st === 'done' && u) { if (u.pts < o.earn) bad('الزبون استخدم نقاط الطلب، ما ينفع التراجع'); u.pts -= o.earn; }
     delete o[o.st]; o.st = f[k - 1]; return o;
