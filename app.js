@@ -209,7 +209,9 @@ function tabs() {
   $('#tabs').innerHTML = T.html([['home', 'الرئيسية', 'home'], ['order', 'اطلب', 'order'], ['rewards', 'المكافآت', 'gift'], ['me', 'حسابي', 'me']].map(([h, n, i]) => `<a href="#${h}" ${cur === h ? 'aria-current="page"' : ''}>${ico(i)}${n}</a>`).join(''));
 }
 function draw(quiet) {
-  if (quiet && (flow.wait || page(route()) !== page(was))) return;                        // the page change about to run draws this too
+  if (quiet && page(route()) !== page(was)) return;                        // the page change about to run draws this too
+  if (quiet && flow.fly) { flow.late = true; return; }          // a photo is on its way to its place: drawn when it lands
+  if (flow.fly) flow.end();
   const [r, id] = route(), m = $('#app');
   T.page(); $('#off').hidden = !off || !V || staff();
   if (demo) { const h = T.html(`<div><span>نسخة تجربة</span><span class="seg"><button data-a="to" data-v="home" aria-pressed="${!staff()}">الزبون</button><button data-a="to" data-v="cashier" aria-pressed="${r === 'cashier'}">الكاشير</button><button data-a="to" data-v="shop" aria-pressed="${r === 'shop'}">المالك</button></span></div>`); if ($('#trial').innerHTML !== h) $('#trial').innerHTML = h; }
@@ -232,24 +234,32 @@ function draw(quiet) {
 }
 // Moving between pages: deeper pages slide in, going back slides out, a product's photo grows out of its circle, tabs fade.
 const DEEP = { item: 1, gift: 1, wallet: 1, privacy: 1, cart: 2, login: 3, pay: 4, track: 5 }, calm = matchMedia('(prefers-reduced-motion:reduce)'), page = r => r.join('-'), spot = {}, from = {};
+// The old page is lifted out as it is and moves over (or under) the new one. The browser's own page transitions are not used: iPhones go blank for a moment first.
+const EASE = 'cubic-bezier(.32,.72,0,1)';
 function flow(kind, run, id) {
-  if (calm.matches || document.hidden) return run();
-  if (!document.startViewTransition) { run(); if (kind !== 'soft') $('#app').animate?.([{ opacity: 0 }, { opacity: 1 }], 260); return; }          // older phones: a plain fade
-  const root = document.documentElement, wipe = () => document.querySelectorAll('.big, .pic').forEach(e => { e.style.viewTransitionName = ''; }), name = () => {
-    wipe(); const e = id && [...document.querySelectorAll('.big, [data-pic]')].find(e => { const b = e.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && (e.matches('.big') || e.dataset.pic === id); });
-    if (e) e.style.viewTransitionName = 'photo'; return e;
-  };
-  root.dataset.go = kind; name(); flow.wait = (flow.wait || 0) + 1;
-  const t = flow.t = document.startViewTransition(async () => { flow.wait--; run(); await Promise.race([name()?.querySelector('img')?.decode().catch(() => {}), new Promise(r => setTimeout(r, 150))]); });
-  t.ready.catch(() => {}); t.finished.catch(() => {}).then(() => { if (flow.t === t) { delete root.dataset.go; wipe(); } });
+  flow.end?.(); if (calm.matches || document.hidden || !document.body.animate) return run();
+  const app = $('#app'), at = app.getBoundingClientRect(), rows = [...app.querySelectorAll('.scroll, .cats')].map(e => [e, e.scrollLeft]), side = document.documentElement.dir === 'rtl' ? -100 : 100;
+  const photo = big => { const e = id && (big ? app.querySelector('.big') : [...app.querySelectorAll('[data-pic]')].find(e => e.dataset.pic === id && seen(e.getBoundingClientRect()))), p = e?.firstElementChild, r = (big ? p : e)?.getBoundingClientRect(); return r && seen(r) ? { e, p, x: r.x + r.width / 2, y: r.y + r.height / 2, d: Math.min(r.width, r.height) } : null; }, seen = b => b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth;
+  const a = photo(kind === 'close'), old = document.createElement('div'), leaf = app.cloneNode(false); let fly, b;
+  old.className = 'old'; old.inert = true; leaf.removeAttribute('id'); leaf.style.cssText = `position:absolute;margin:0;top:${at.top}px;left:${at.left}px;width:${at.width}px`; leaf.append(...app.childNodes); old.append(leaf); document.body.append(old); rows.forEach(([e, x]) => { e.scrollLeft = x; });
+  try { run(); } catch (e) { old.remove(); throw e; } finally { if (!app.firstChild) { app.append(...leaf.childNodes); rows.forEach(([e, x]) => { e.scrollLeft = x; }); old.remove(); return; } }          // nothing new to show yet
+  const all = [], go = (e, frames, duration = 450, easing = EASE, delay = 0) => { const m = e.animate(frames, { duration, easing, delay, fill: 'both' }); all.push(m); return m; }, slide = (x, opacity = 1) => ({ transform: `translateX(${x}%)`, opacity }), none = slide(0);
+  app.classList.toggle('over', kind === 'push'); old.classList.toggle('over', kind !== 'push');
+  if (kind === 'push') { go(app, [slide(side), none]); go(leaf, [none, slide(side * -.28, .6)]); }
+  else if (kind === 'pop') { leaf.style.minHeight = innerHeight - at.top + 'px'; go(app, [slide(side * -.28, .6), none]); go(leaf, [none, slide(side)]); }
+  else { go(old, [{ opacity: 1 }, { opacity: 0 }], 200, 'ease-out'); go(app, [{ opacity: 0 }, { opacity: 1 }], 350, 'ease-out'); }
+  if (a?.p && (b = photo(kind === 'open'))) {          // the photo itself travels: one picture, always drawn at its big size
+    const c = kind === 'open' ? b : a, box = (o, r) => ({ transform: `translate(${o.x - c.x}px,${o.y - c.y}px) scale(${o.d / c.d})`, borderRadius: r });
+    fly = document.createElement('div'); fly.className = 'fly'; fly.style.cssText = `left:${c.x - c.d / 2}px;top:${scrollY + c.y - c.d / 2}px;width:${c.d}px;height:${c.d}px`; fly.append(a.p); document.body.append(flow.fly = fly);
+    a.e.style.visibility = 'hidden'; (kind === 'open' ? b.p : b.e).style.visibility = 'hidden';
+    go(fly, kind === 'open' ? [box(a, '50%'), box(b, '0%')] : [box(a, '0%'), box(b, '50%')]);
+  }
+  const end = flow.end = () => { if (flow.end !== end) return; flow.end = flow.fly = null; if (b) (kind === 'open' ? b.p : b.e).style.visibility = ''; old.remove(); fly?.remove(); app.classList.remove('over'); all.forEach(m => m.cancel()); if (flow.late) { flow.late = false; draw(true); } };
+  Promise.all(all.map(m => m.finished)).then(end, () => {});
 }
-addEventListener('pointerdown', () => flow.t?.skipTransition(), true);          // the browser ignores taps while pages move, so a finger down finishes the move first
-addEventListener('click', e => {
-  if (flow.wait) { e.preventDefault(); e.stopPropagation(); }          // the page is about to be swapped: its buttons are done
-  else if (e.target === document.documentElement && e.detail) document.elementFromPoint(e.clientX, e.clientY)?.closest('a, button, input, label')?.click();          // a mouse press aimed before the move ended
-}, true);
 let was = route(), swiped = false;
 function move() {
+  flow.late = false; flow.end?.();          // a move cut short: the refresh it held back must not draw this page early
   const old = was, now = was = route(), a = page(old), b = page(now), d = (DEEP[now[0]] || 0) - (DEEP[old[0]] || 0), zoom = [old, now].find(r => ['item', 'gift'].includes(r[0])), shop = r => ['shop', 'cashier'].includes(r[0]);
   const rows = () => [...document.querySelectorAll('.scroll')];
   spot[a] = { y: scrollY, x: rows().map(e => e.scrollLeft) }; if (d > 0) from[b] = a;
@@ -257,7 +267,7 @@ function move() {
   if (swiped || draw.key === undefined || shop(old) && shop(now)) { swiped = false; return run(); }
   flow(!d || shop(old) || shop(now) ? 'fade' : zoom ? d > 0 ? 'open' : 'close' : innerWidth > 700 ? 'fade' : d > 0 ? 'push' : 'pop', run, zoom?.[1]);
 }
-function spy() { if (route()[0] !== 'order' || spy.hold > Date.now()) return; const b = [...document.querySelectorAll('.cats button')]; let k = 0; document.querySelectorAll('[data-cat]').forEach((s, i) => { if (s.getBoundingClientRect().top < 190) k = i; }); if (innerHeight + scrollY >= document.body.scrollHeight - 4) k = b.length - 1; mark(b, k); }
+function spy() { if (route()[0] !== 'order' || spy.hold > Date.now()) return; const b = [...document.querySelectorAll('#app .cats button')]; let k = 0; document.querySelectorAll('#app [data-cat]').forEach((s, i) => { if (s.getBoundingClientRect().top < 190) k = i; }); if (innerHeight + scrollY >= document.body.scrollHeight - 4) k = b.length - 1; mark(b, k); }
 function mark(b, k) { b.forEach((e, i) => { if ((e.getAttribute('aria-current') === 'true') === (i === k)) return; i === k ? e.setAttribute('aria-current', 'true') : e.removeAttribute('aria-current'); if (i === k) { const p = e.parentNode; p.scrollTo({ left: e.offsetLeft - p.clientWidth / 2 + e.offsetWidth / 2, behavior: 'instant' }); } }); }
 
 /* ---- actions ---- */
@@ -271,8 +281,8 @@ async function openPay(id, url) {
 }
 const A = {
   retry: () => look(), lang() { T.flip(); draw(); $('#msg').textContent = ''; if (staff()) return; document.title = T.on() ? 'Swan' : 'سوان'; document.querySelector('[data-a=lang]')?.focus({ preventScroll: true }); }, to: b => go(b.dataset.v), back(b, e) { if (history.length > 1 && A.back.ok) { e.preventDefault(); history.back(); } },
-  how(b) { L.how = b.dataset.v; err = null; keep(); flow('soft', draw); },
-  cat(b) { const k = +b.dataset.v; spy.hold = Date.now() + 700; mark([...document.querySelectorAll('.cats button')], k); $(`[data-cat="${k}"]`).scrollIntoView(); },
+  how(b) { L.how = b.dataset.v; err = null; keep(); draw(); if (!calm.matches) $('#app').animate?.([{ opacity: .5 }, { opacity: 1 }], 250); },
+  cat(b) { const k = +b.dataset.v; spy.hold = Date.now() + 700; mark([...document.querySelectorAll('#app .cats button')], k); $(`#app [data-cat="${k}"]`).scrollIntoView(); },
   quick(b) { const i = item(b.dataset.id); if (i.o) return go('item-' + i.id); add(i.id, 1, []); say(`أضفنا ${i.n}`); bar(); },
   pq(b) { P.q = Math.max(1, Math.min(20, P.q + +b.dataset.v)); draw(); },
   add() { const i = P && item(P.id), g = route()[0] === 'gift'; if (!i || g && !(i.r > 0)) return draw(); if (g && V.me.pts - spent() < i.r) return say('نقاطك ما تكفي', true); add(i.id, g ? 1 : P.q, P.o.slice(), g); P = null; go(g ? 'rewards' : 'order'); say(`أضفنا ${i.n}`); },
@@ -332,13 +342,14 @@ const flush = () => setTimeout(() => { if (late && !hold.down && !staff()) { lat
 document.addEventListener('focusout', flush);
 for (const n of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(n, () => { hold.down = n === 'pointerdown'; if (!hold.down) flush(); }, true);
 addEventListener('scroll', spy, { passive: true });
-addEventListener('hashchange', () => { A.back.ok = true; err = null; if (route()[0] !== 'item') P = null; move(); });
-history.scrollRestoration = 'manual'; addEventListener('popstate', e => { swiped = !!e.hasUAVisualTransition; });          // the phone's own back swipe already moved the page
+addEventListener('hashchange', () => { history.scrollRestoration = 'manual'; A.back.ok = true; err = null; if (route()[0] !== 'item') P = null; move(); });
+history.scrollRestoration = 'manual';          // Safari keeps this for each page of the history, so it is set again on every change
+addEventListener('popstate', e => { swiped = !!e.hasUAVisualTransition; });          // the phone's own back swipe already moved the page
 addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-lang') { T.read(); return draw(); } if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && !staff()) look(); });
 let timer; const soon = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden && !staff()) await look(); soon(); }, off || V && live().length ? 5000 : 30000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !staff()) look(); });
 return {
   hold, src, text, start() { if (demo) { $('#trial').hidden = false; document.body.classList.add('trial'); const r = () => document.body.style.setProperty('--trial', $('#trial').offsetHeight + 'px'); draw(); r(); addEventListener('resize', r); } N?.App?.addListener?.('backButton', e => $('#ask').open ? $('#ask').close() : e.canGoBack ? history.back() : N.App.exitApp()); N?.Browser?.addListener?.('browserFinished', () => look()); if (staff()) draw(); look().then(soon); },
-  call, esc, sar, plain, pts, pic, say, ask, look, draw, flow, get, put, demo, ST, HOW
+  call, esc, sar, plain, pts, pic, say, ask, look, draw, get, put, demo, ST, HOW
 };
 })();
