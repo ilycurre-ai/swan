@@ -9,6 +9,7 @@ const live = o => !['done', 'no'].includes(o.st);
 const bad = m => { const e = new Error(m); e.user = true; throw e; };
 const str = (v, n) => String(typeof v === 'object' ? '' : v ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u0000-\u0008]/g, '').trim().slice(0, n);
 const lat = s => String(typeof s === 'object' ? '' : s ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.');
+const digits = v => lat(v).replace(/\D/g, '');
 const money = n => Math.round(n * 100) / 100;
 const num = (v, lo, hi, m) => { const s = lat(v).trim().replace(/^(\d+)[,،](\d{1,2})$/, '$1.$2'), n = Number(s); if (s === '' || !Number.isFinite(n) || n < lo || n > hi) bad(m); return money(n); };
 const int = (v, lo, hi, m) => { const n = num(v, lo, hi, m); if (!Number.isInteger(n)) bad(m); return n; };
@@ -109,6 +110,7 @@ function topup(st, uid, a, now) {
   const u = user(st, uid), dup = a.key && st.orders.find(o => o.uid === uid && o.key === a.key);
   if (dup) return dup;
   if (!st.shop.wallet || !st.shop.online) bad('شحن المحفظة متوقف الحين');
+  if (!u.tel) bad('سجل دخولك برقم جوالك قبل تشحن، عشان ما يضيع رصيدك');
   if (!TOPS.includes(a.amt)) bad('اختر مبلغ الشحن');
   const wait = st.orders.filter(o => o.uid === uid && o.how === 'top' && live(o)), sum = wait.reduce((n, o) => n + o.total, 0);
   if (wait.length >= 3) bad('عندك شحن ما اكتمل، كمّله أو ألغه');
@@ -116,6 +118,19 @@ function topup(st, uid, a, now) {
   const o = { id: ++st.seq, uid, key: str(a.key, 60), at: now, st: 'wait', how: 'top', pay: 'online', paid: false, wait: 0, lines: [], sum: a.amt, fee: 0, total: a.amt, earn: 0, cost: 0 };
   st.orders.push(o); return o;
 }
+// A device orders as a guest under its own id. Signing in with a phone number points it at that number's account.
+const who = (st, dev) => st.logins?.[dev] || dev;
+function signin(st, dev, tel, id) {
+  const from = who(st, dev), to = Object.keys(st.users).find(k => st.users[k].tel === tel) || id;
+  if (from === to) return;
+  const g = st.users[from], u = user(st, to); u.tel = u.phone = tel;
+  if (!g?.tel) {                                         // a guest's orders, points and money come along; another number's account stays its own
+    if (g) { u.pts += g.pts; u.bal = money((u.bal || 0) + (g.bal || 0)); for (const k of ['name', 'pn', 'pl', 'car', 'addr']) if (!u[k] && g[k]) u[k] = g[k]; delete st.users[from]; }
+    for (const o of st.orders) if (o.uid === from) o.uid = to;
+  }
+  (st.logins ||= {})[dev] = to;
+}
+const signout = (st, dev) => { if (st.logins) delete st.logins[dev]; };
 function user(st, uid) { return st.users[uid] ||= { name: '', phone: '', pts: 0, bal: 0 }; }
 function paid(st, o, now) {
   if (o.st !== 'wait') return false;
@@ -138,11 +153,11 @@ function customer(st, uid, a, now) {
   if (a.do === 'topup') return topup(st, uid, a, now);
   if (a.do === 'arrive') { const o = mine(st, uid, a.id); if (o.how !== 'car' || !live(o) || o.st === 'wait') bad('الطلب ما يحتاج تبليغ وصول'); o.here ||= now; return o; }
   if (a.do === 'cancel') { const o = mine(st, uid, a.id); if (o.st === 'no') return o; if (!['wait', 'new'].includes(o.st)) bad('بدأنا نجهز طلبك، كلم المحل للإلغاء'); cancel(st, o, 'me'); return o; }
-  if (a.do === 'profile') { const u = user(st, uid); u.name = str(a.name, 40) || bad('اكتب اسمك'); u.phone = phone(a.phone); return u; }
+  if (a.do === 'profile') { const u = user(st, uid); u.name = str(a.name, 40) || bad('اكتب اسمك'); u.phone = u.tel || phone(a.phone); return u; }
   if (a.do === 'forget') {
     if (st.orders.some(o => o.uid === uid && live(o))) bad('عندك طلب شغال، استلمه أو ألغه قبل حذف الحساب');
     if (st.users[uid]?.bal > 0 && a.lose !== st.users[uid].bal) bad('باقي في محفظتك رصيد، أكد إنك تتنازل عنه');
-    delete st.users[uid];
+    delete st.users[uid]; for (const k in st.logins) if (st.logins[k] === uid) delete st.logins[k];
     for (const o of st.orders) if (o.uid === uid) { for (const k of ['name', 'phone', 'plate', 'car', 'addr', 'lat', 'lng', 'note', 'key']) delete o[k]; o.uid = ''; }
     return;
   }
@@ -217,7 +232,7 @@ function seed() {
   const HOT = 'القهوة', CO = 'مشروبات باردة', WA = 'مشروبات دافئة', SW = 'الحلويات', T = 'الحرارة: بارد، حار';
   // Prices come from the wall menu inside the shop. 0 = the owner has not set one yet, so nobody can order it.
   return { seq: 0, iseq: 100, users: {}, orders: [],
-    shop: { open: true, delivery: true, fee: 10, min: 20, phone: '', hours: '', online: false, wallet: false,
+    shop: { open: true, delivery: true, fee: 10, min: 20, phone: '', hours: '', online: false, wallet: false, login: false, apay: false, gpay: false,
       addr: 'طريف، شارع مكة، مقابل أرامكس', map: '', title: 'كوب الشتاء وصل', sub: 'قهوة مختصة، تستلمها أو توصلك.', hero: 'img/hero.jpg', photo: 'img/shop.jpg' },
     items: [
       I('v60', HOT, 'V60', 'قهوة مقطرة مختصة بقوام متوازن', 10, 10, 120, 'المحصول: شيلشلي، قوجي، شارع الشميسي', 'ice'),
@@ -246,6 +261,6 @@ function seed() {
       I('box', 'بوكس القهوة', 'بوكس قهوة', 'قهوة مختصة للاجتماعات والضيافة', 39, 39, 0),
     ] };
 }
-root.Core = { customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO, TOPS };
+root.Core = { customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO, TOPS, who, signin, signout, digits };
 if (typeof module === 'object') module.exports = root.Core;
 })(typeof window === 'object' ? window : globalThis);

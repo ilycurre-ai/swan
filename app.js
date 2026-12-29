@@ -25,16 +25,19 @@ const keep = () => put('swan-cart', L);
 
 /* ---- where data lives: this browser (trial) or the shop's server ---- */
 const DB = 'swan-trial-2';
-const trial = { read() { const s = get(DB), n = C.seed(); n.shop.wallet = true; if (s?.items) { s.shop = { ...n.shop, ...s.shop }; return s; } n.shop.online = true; return n; }, write(s) { if (!put(DB, s)) { const e = new Error(put('swan-t', 1) ? 'مساحة المتصفح امتلت، احذف صورة وجرب' : 'المتصفح مانع الحفظ، افتح الصفحة من نافذة عادية'); e.user = true; throw e; } } };
+const trial = { read() { const s = get(DB), n = C.seed(); Object.assign(n.shop, { wallet: true, login: true, apay: true, gpay: true }); if (s?.items) { s.shop = { ...n.shop, ...s.shop, wallet: true, login: true, apay: true, gpay: true }; return s; } n.shop.online = true; return n; }, write(s) { if (!put(DB, s)) { const e = new Error(put('swan-t', 1) ? 'مساحة المتصفح امتلت، احذف صورة وجرب' : 'المتصفح مانع الحفظ، افتح الصفحة من نافذة عادية'); e.user = true; throw e; } } };
 async function call(who, a, key) {
   if (demo) {
-    const st = trial.read(), now = Date.now(); let r;
+    const st = trial.read(), now = Date.now(), my = C.who(st, uid); let r;
     if (who === 'owner') r = a.do === 'look' ? null : C.owner(st, a, now);
-    else if (a.do === 'simpay') { const o = st.orders.find(x => x.id === a.id && x.uid === uid); if (o) C.paid(st, o, now); r = o; }
-    else if (a.do !== 'look' && a.do !== 'check') r = C.customer(st, uid, a, now);
+    else if (a.do === 'code') { r = C.phone(a.phone); r = null; }
+    else if (a.do === 'login') { if (C.digits(a.code) !== '123456') { const e = new Error('الرمز غير صحيح'); e.user = true; throw e; } C.signin(st, uid, C.phone(a.phone), 'a' + uid + now, now); }
+    else if (a.do === 'logout') C.signout(st, uid);
+    else if (a.do === 'simpay') { const o = st.orders.find(x => x.id === a.id && x.uid === my); if (o) C.paid(st, o, now); r = o; }
+    else if (a.do !== 'look' && a.do !== 'check') r = C.customer(st, my, a, now);
     for (const o of st.orders) if (o.refund === 'due') o.refund = 'done';
     if (a.do !== 'look' && a.do !== 'check') trial.write(st);
-    return { view: who === 'owner' ? C.board(st, now) : C.seen(st, uid), id: r?.id };
+    return { view: who === 'owner' ? C.board(st, now) : C.seen(st, C.who(st, uid)), id: r?.id };
   }
   let res, j;
   try { res = await fetch(`${CFG.api || ''}/api/${who}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (who === 'owner' ? key : uid) }, body: JSON.stringify(a), signal: AbortSignal.timeout?.(20000) }); j = await res.json(); }
@@ -93,11 +96,14 @@ function progress() {
 }
 const how = () => `<div class="seg" role="group" aria-label="طريقة الاستلام">${Object.keys(HOW).filter(h => h !== 'go' || V.shop.delivery).map(h => `<button data-a="how" data-v="${h}" aria-pressed="${L.how === h}">${HOW[h]}</button>`).join('')}</div>`;
 const order = id => V.orders.find(o => o.id === +id), HAS = navigator.userAgent;
-const cards = () => (/Android/.test(HAS) ? (demo || V.shop.gpay ? 'Google Pay، ' : '') : /iPhone|iPad|Mac/.test(HAS) ? 'Apple Pay، ' : '') + 'مدى، فيزا وماستركارد';
+// Ways to pay now, by what this phone has. All of them finish on the payment company's page.
+const ways = () => !V.shop.online ? [] : [V.shop.apay && /iPhone|iPad|Mac/.test(HAS) && { k: 'apple', n: 'Apple Pay', d: 'تأكد ببصمتك أو وجهك' }, V.shop.gpay && /Android/.test(HAS) && { k: 'google', n: 'Google Pay', d: 'ببطاقتك المحفوظة في جوالك' }, { k: 'online', n: 'مدى أو بطاقة', d: 'مدى، فيزا، ماستركارد' }].filter(Boolean);
+const way = () => ways().find(w => w.k === L.pay) || ways()[0];
+const pick = (k, n, d, on, x = '') => `<label class="pick"><input type="radio" name="pay" id="pay-${k}" data-p="${k}" ${x} ${on ? 'checked' : ''}><span>${n}<small>${d}</small></span></label>`;
 const purse = () => V.shop.wallet || V.me.bal > 0;
 // How this total will really be paid: a choice that no longer works falls back to paying on receipt.
-const pay = all => !all ? 'later' : L.pay === 'wallet' && purse() && V.me.bal >= all ? 'wallet' : L.pay === 'online' && V.shop.online ? 'online' : 'later';
-let amt = 50;
+const pay = all => !all ? 'later' : L.pay === 'wallet' && purse() && V.me.bal >= all ? 'wallet' : ways().some(w => w.k === L.pay) ? 'online' : 'later';
+let amt = 50, otp = null, after = 'me';
 const live = () => V.orders.filter(C.live);
 const S = {
   home() {
@@ -133,18 +139,18 @@ const S = {
     ${L.how === 'go' ? `<label class="f"><span>العنوان</span><textarea id="f-addr" data-f="addr" maxlength="200" placeholder="الحي والشارع ووصف البيت" ${err?.k === 'addr' ? 'aria-invalid="true" aria-describedby="fe"' : ''}>${esc(f.addr)}</textarea></label>${err?.k === 'addr' ? `<p class="err" id="fe" role="alert">${esc(err.t)}</p>` : ''}<button class="link" data-a="loc">${f.lat != null ? 'الموقع مرفق، حدّثه' : 'أرفق موقعي الحالي'}</button>${f.lat != null ? ' <button class="link" data-a="noloc" style="margin-inline-start:16px">شيل الموقع</button>' : ''}<p class="sm soft">التوصيل داخل طريف، رسومه ${plain(V.shop.fee)}${V.shop.min ? ` وأقل طلب ${plain(V.shop.min)}` : ''}.</p>` : ''}</section>
     <section><h2>متى تبيه؟</h2><div class="pills">${C.WHEN.map(w => `<label><input type="radio" name="wait" id="w${w}" data-w="${w}" ${L.wait === w ? 'checked' : ''}><span>${w ? `بعد ${w} دقيقة` : 'أول ما يجهز'}</span></label>`).join('')}</div></section>
     <section><h2>بياناتك</h2>${F('name', 'الاسم', 'autocomplete="name" maxlength="40"')}${F('phone', 'رقم الجوال', 'type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"')}<label class="f"><span>ملاحظة للمحل (اختياري)</span><input id="f-note" data-f="note" value="${esc(f.note)}" maxlength="200"></label></section>
-    ${t.all ? `<section><h2>الدفع</h2>${V.shop.online ? `<label class="pick"><input type="radio" name="pay" id="pay1" data-p="online" ${pay(t.all) === 'online' ? 'checked' : ''}><span>الدفع الآن<small>${cards()}</small></span></label>` : ''}${purse() ? `<div class="row"><label class="pick" style="flex:1"><input type="radio" name="pay" id="pay3" data-p="wallet" ${V.me.bal >= t.all ? '' : 'disabled'} ${pay(t.all) === 'wallet' ? 'checked' : ''}><span>المحفظة<small>رصيدك ${plain(V.me.bal || 0)}${V.me.bal >= t.all ? '' : '، ما يكفي'}</small></span></label>${V.shop.wallet && V.shop.online && !(V.me.bal >= t.all) ? '<a class="link" href="#wallet">اشحنها</a>' : ''}</div>` : ''}<label class="pick"><input type="radio" name="pay" id="pay2" data-p="later" ${pay(t.all) === 'later' ? 'checked' : ''}><span>الدفع عند الاستلام<small>كاش أو شبكة</small></span></label></section>` : ''}
+    ${t.all ? `<section><h2>الدفع</h2>${ways().map(w => pick(w.k, w.n, w.d, pay(t.all) === 'online' && way().k === w.k)).join('')}${purse() ? `<div class="row">${pick('wallet', 'المحفظة', `رصيدك ${plain(V.me.bal || 0)}${V.me.bal >= t.all ? '' : '، ما يكفي'}`, pay(t.all) === 'wallet', V.me.bal >= t.all ? '' : 'disabled')}${V.shop.wallet && V.shop.online && !(V.me.bal >= t.all) ? '<a class="link" href="#wallet">اشحنها</a>' : ''}</div>` : ''}${pick('later', 'الدفع عند الاستلام', 'كاش أو شبكة', pay(t.all) === 'later')}</section>` : ''}
     <section class="sum"><div><span>الأصناف</span><span>${sar(t.sum)}</span></div>${t.fee || L.how === 'go' ? `<div><span>التوصيل</span><span>${sar(t.fee)}</span></div>` : ''}<div class="all"><span>المجموع</span><span>${sar(t.all)}</span></div>${t.earn ? `<p class="sm soft">تكسب ${pts(t.earn)} بعد الاستلام</p>` : ''}</section>`;
   },
   wallet() {
     const h = V.orders.filter(o => o.paid && (o.how === 'top' && o.st === 'done' || o.pay === 'wallet'));
     return `${top('محفظتك', 'me')}<div class="purse full"><span>رصيدك</span><b>${sar(V.me.bal || 0)}</b></div><p class="soft" style="margin-top:12px">اشحنها مرة وادفع منها طلباتك بضغطة. الرصيد تصرفه عندنا بس، وما ينسحب نقد.</p>
-    ${V.shop.wallet && V.shop.online ? `<section><h2>اشحن</h2><div class="pills">${C.TOPS.map(n => `<label><input type="radio" name="amt" id="amt${n}" data-amt="${n}" ${amt === n ? 'checked' : ''}><span>${plain(n)}</span></label>`).join('')}</div><button class="btn" style="margin-top:20px" data-a="topup">اشحن ${plain(amt)}</button><p class="sm soft" style="margin-top:8px">${cards()}</p></section>` : '<p class="warn">الشحن متوقف الحين، ورصيدك تقدر تدفع منه.</p>'}
+    ${V.shop.wallet && V.shop.online && !V.me.tel ? '<p class="warn">سجل دخولك برقم جوالك قبل تشحن، عشان يبقى رصيدك لك لو غيرت جوالك.</p><button class="btn" style="margin-top:16px" data-a="tologin">سجل دخولك</button>' : V.shop.wallet && V.shop.online ? `<section><h2>اشحن</h2><div class="pills">${C.TOPS.map(n => `<label><input type="radio" name="amt" id="amt${n}" data-amt="${n}" ${amt === n ? 'checked' : ''}><span>${plain(n)}</span></label>`).join('')}</div><div style="margin-top:16px">${ways().map(w => pick(w.k, w.n, w.d, way().k === w.k)).join('')}</div><button class="btn" style="margin-top:20px" data-a="topup">اشحن ${plain(amt)}</button></section>` : '<p class="warn">الشحن متوقف الحين، ورصيدك تقدر تدفع منه.</p>'}
     ${h.length ? `<section class="list"><h2>الحركات</h2>${h.map(o => { const plus = o.how === 'top' || o.st === 'no'; return `<a href="#track-${o.id}"><span>${o.how === 'top' ? 'شحن' : o.st === 'no' ? `طلب ${o.id} ملغي ورجع مبلغه` : `طلب رقم ${o.id}`}</span><span dir="ltr" class="num">${o.how !== 'top' && o.st === 'no' ? '0' : (plus ? '+' : '-') + o.total}</span></a>`; }).join('')}</section>` : ''}`;
   },
   pay(id) {
     const o = V.orders.find(o => o.id === +id); if (!demo || !o || o.st !== 'wait') return S.track(id);
-    return `${top('الدفع', 'track-' + id)}<h2>${sar(o.total)}</h2><p style="margin:12px 0 24px">هذي نسخة تجربة وما تسحب أي مبلغ. في النسخة الفعلية تفتح هنا صفحة الدفع الرسمية، ويختار الزبون ${cards()}، والمبلغ يروح لحساب المحل.</p><button class="btn" data-a="simpay" data-id="${o.id}">جرب دفع ناجح</button><button class="btn ghost" style="margin-top:12px" data-a="cancel" data-id="${o.id}">${o.how === 'top' ? 'ألغ الشحن' : 'ألغ الطلب'}</button>`;
+    return `${top('الدفع', 'track-' + id)}<h2>${sar(o.total)}</h2><p style="margin:12px 0 24px">هذي نسخة تجربة وما تسحب أي مبلغ. في النسخة الفعلية تفتح هنا صفحة الدفع الرسمية، والمبلغ يروح لحساب المحل.</p><button class="btn" data-a="simpay" data-id="${o.id}">جرب الدفع بـ ${way().k === 'online' ? 'البطاقة' : way().n}</button><button class="btn ghost" style="margin-top:12px" data-a="cancel" data-id="${o.id}">${o.how === 'top' ? 'ألغ الشحن' : 'ألغ الطلب'}</button>`;
   },
   track(id) {
     const o = V.orders.find(o => o.id === +id); if (!o) return `${top('الطلب', 'me')}<div class="empty"><h2>الطلب غير موجود</h2></div>`;
@@ -165,25 +171,32 @@ const S = {
     return `<h1>مكافآتك</h1><div class="pts">${progress()}</div><section><h2>استبدل نقاطك</h2>${gifts().map(i => `<div class="line"><span class="pic">${pic(i)}</span><div><h3>${esc(i.n)}</h3><span class="sm soft">${pts(i.r)}</span></div>${free >= i.r ? `<button class="btn small" data-a="gift" data-id="${esc(i.id)}">أضفها</button>` : `<span class="sm soft">باقي ${i.r - free}</span>`}</div>`).join('') || '<p class="soft">ما فيه مكافآت حالياً.</p>'}</section>
     <section><h2>كيف تكسب؟</h2><p class="soft">لكل صنف نقاط مكتوبة في صفحته، وتنضاف لك بعد ما تستلم طلبك. النقاط لطلباتك هنا بس، وما لها قيمة نقدية.</p></section>`;
   },
+  login() {
+    const bad = err ? `<p class="err" id="fe" role="alert">${esc(err.t)}</p>` : '', inv = err ? 'aria-invalid="true" aria-describedby="fe"' : '';
+    if (!V.shop.login || V.me.tel) return S.me();
+    if (!otp) return `${top('تسجيل الدخول', 'me')}<p class="soft">نرسل لك رمز برسالة نصية، وما تحتاج كلمة مرور.</p><label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20" data-enter="code" ${inv}></label>${bad}<button class="btn" style="margin-top:20px" data-a="code">أرسل الرمز</button>`;
+    return `${top('اكتب الرمز', 'me')}<p class="soft">أرسلنا رمز من 6 أرقام إلى <bdi dir="ltr">${esc(otp.tel)}</bdi>.</p>${demo ? '<p class="warn">نسخة تجربة وما ترسل رسائل. الرمز <b dir="ltr">123456</b></p>' : ''}<label class="f"><span>الرمز</span><input id="otp" value="${esc(otp.v)}" inputmode="numeric" autocomplete="one-time-code" dir="ltr" style="text-align:center;font-size:24px;letter-spacing:.3em" maxlength="6" data-enter="login" ${inv}></label>${bad}<button class="btn" style="margin-top:20px" data-a="login">دخول</button><button class="link" data-a="code">أرسل رمز ثاني</button> <button class="link" style="margin-inline-start:16px" data-a="retel">غيّر الرقم</button>`;
+  },
   me() {
-    return `<h1>حسابي</h1><section style="margin-top:12px"><label class="f"><span>الاسم</span><input id="f-name" data-f="name" value="${esc(L.f.name)}" autocomplete="name" maxlength="40"></label>${err?.k === 'name' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}<label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"></label>${err?.k === 'phone' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}<button class="btn" style="margin-top:18px" data-a="profile">احفظ</button></section>
+    const tel = V.me.tel, phone = tel ? `<p style="margin-top:16px">رقمك <bdi dir="ltr">${esc(tel)}</bdi> <button class="link" style="margin-inline-start:12px" data-a="logout">تسجيل الخروج</button></p>` : '';
+    return `<h1>حسابي</h1>${!tel && V.shop.login ? '<div class="warn"><b>سجل دخولك برقم جوالك</b><p>تبقى طلباتك ونقاطك ورصيدك لك، حتى لو غيرت جوالك.</p><button class="btn" style="margin-top:12px" data-a="tologin">سجل دخولك</button></div>' : ''}${phone}<section style="margin-top:12px"><label class="f"><span>الاسم</span><input id="f-name" data-f="name" value="${esc(L.f.name)}" autocomplete="name" maxlength="40"></label>${err?.k === 'name' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}${tel ? '' : `<label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"></label>${err?.k === 'phone' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}`}<button class="btn" style="margin-top:18px" data-a="profile">احفظ</button></section>
     ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<section><h2>طلباتك</h2>${V.orders.some(o => o.how !== 'top') ? `<div class="list">${V.orders.filter(o => o.how !== 'top').map(o => `<a href="#track-${o.id}"><span>${esc(o.lines.map(l => l.n).join('، '))}<br><span class="sm soft">رقم ${o.id}، ${new Date(o.at).toLocaleDateString('ar-SA-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long' })}، ${ST[o.st]}</span></span><span style="white-space:nowrap">${sar(o.total)}</span></a>`).join('')}</div>` : '<p class="soft">أول طلب لك بيظهر هنا.</p>'}</section>
     <section class="list"><h2>المساعدة</h2>${V.shop.phone ? `<a href="tel:${V.shop.phone}"><span>اتصل بالمحل</span><span dir="ltr">${V.shop.phone}</span></a>` : ''}<a href="${map()}" target="_blank" rel="noopener"><span>موقع المحل</span><span class="sm soft">${address()}</span></a><a href="#privacy"><span>سياسة الخصوصية</span>${ico('go')}</a><button data-a="forget"><span style="color:var(--bad)">احذف حسابي وبياناتي</span></button></section>`;
   },
   privacy() {
-    return `${top('سياسة الخصوصية', 'me')}<div class="text"><p>نطلب منك اللي نحتاجه لتجهيز طلبك وبس.</p><h2>وش نحفظ؟</h2><p>اسمك وجوالك وطلباتك وأوقاتها وملاحظاتك عليها ونقاطك ورصيد محفظتك. ورقم لوحتك ونوع سيارتك إذا طلبت لسيارتك، وعنوانك وموقعك إذا أرفقته مع طلب توصيل. ورمز عشوائي يربط جهازك بحسابك.</p><h2>ليش؟</h2><p>عشان نجهز الطلب ونسلمه لك ونحسب نقاطك ونتصل فيك إذا احتجنا. ما نبيع بياناتك وما نستخدمها للإعلانات.</p><h2>الدفع</h2><p>إذا دفعت بالبطاقة، تكتب بياناتها في صفحة شركة الدفع ميسر، وما توصلنا ولا نحفظها. نرسل لميسر رقم الطلب والمبلغ، ونحفظ رقم عملية الدفع عشان نقدر نرجع لك المبلغ.</p><h2>الحذف</h2><p>تحذف حسابك من صفحة «حسابي» في أي وقت. نمسح رمز جهازك واسمك وجوالك وعنوانك وموقعك وسيارتك ولوحتها وملاحظاتك ونقاطك ورصيدك على طول. وتبقى أصناف الطلبات ومبالغها وأوقاتها ورقم عملية الدفع للحسابات، بدون بياناتك الشخصية.</p><h2>تواصل معنا</h2><p>${address()}${V.shop.phone ? `، <a href="tel:${V.shop.phone}" dir="ltr">${V.shop.phone}</a>` : ''}</p></div>`;
+    return `${top('سياسة الخصوصية', 'me')}<div class="text"><p>نطلب منك اللي نحتاجه لتجهيز طلبك وبس.</p><h2>وش نحفظ؟</h2><p>اسمك وجوالك وطلباتك وأوقاتها وملاحظاتك عليها ونقاطك ورصيد محفظتك. ورقم لوحتك ونوع سيارتك إذا طلبت لسيارتك، وعنوانك وموقعك إذا أرفقته مع طلب توصيل. ورمز عشوائي يربط جهازك بحسابك. وإذا سجلت دخولك، نرسل لك رمز التحقق عن طريق شركة رسائل نصية، وما نعطيها إلا رقمك ونص الرسالة.</p><h2>ليش؟</h2><p>عشان نجهز الطلب ونسلمه لك ونحسب نقاطك ونتصل فيك إذا احتجنا. ما نبيع بياناتك وما نستخدمها للإعلانات.</p><h2>الدفع</h2><p>إذا دفعت بالبطاقة، تكتب بياناتها في صفحة شركة الدفع ميسر، وما توصلنا ولا نحفظها. نرسل لميسر رقم الطلب والمبلغ، ونحفظ رقم عملية الدفع عشان نقدر نرجع لك المبلغ.</p><h2>الحذف</h2><p>تحذف حسابك من صفحة «حسابي» في أي وقت. نمسح رمز جهازك واسمك وجوالك وعنوانك وموقعك وسيارتك ولوحتها وملاحظاتك ونقاطك ورصيدك على طول. وتبقى أصناف الطلبات ومبالغها وأوقاتها ورقم عملية الدفع للحسابات، بدون بياناتك الشخصية.</p><h2>تواصل معنا</h2><p>${address()}${V.shop.phone ? `، <a href="tel:${V.shop.phone}" dir="ltr">${V.shop.phone}</a>` : ''}</p></div>`;
   }
 };
 function bar() {
   const [r, id] = route(); let h = '', low = false;
   if (r === 'item' || r === 'gift') { const i = item(id), g = r === 'gift'; low = true; if (i && P && !(g && !(i.r > 0 && C.sells(i)))) { const x = i.p ? C.price(V, [{ id, q: P.q, o: P.o, g }]) : 0; h = x ? `<button class="btn" data-a="add"><span>${g ? 'أضف المكافأة' : 'أضف للسلة'}</span><span>${g && !x.sum ? 'مجاناً' : plain(x.sum)}</span></button>` : '<button class="btn mid" disabled>ما ينطلب قبل يحدد المحل سعره</button>'; } }
-  else if (r === 'cart' && L.cart.length) { const t = total(); low = true; shown = t.all; h = `${err && !err.k ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}<button class="btn" data-a="send" ${busy || !V.shop.open ? 'disabled' : ''}><span>${!V.shop.open ? 'المحل مقفل الحين' : busy ? 'نرسل طلبك' : pay(t.all) === 'online' ? 'ادفع وأرسل الطلب' : 'أرسل الطلب'}</span><span>${plain(t.all)}</span></button>`; }
+  else if (r === 'cart' && L.cart.length) { const t = total(); low = true; shown = t.all; h = `${err && !err.k ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}<button class="btn" data-a="send" ${busy || !V.shop.open ? 'disabled' : ''}><span>${!V.shop.open ? 'المحل مقفل الحين' : busy ? 'نرسل طلبك' : pay(t.all) === 'online' ? L.pay === 'online' ? 'ادفع بالبطاقة' : 'ادفع بـ ' + way().n : 'أرسل الطلب'}</span><span>${plain(t.all)}</span></button>`; }
   else if (['home', 'order', 'rewards'].includes(r) && L.cart.length) h = `<a class="btn" href="#cart"><span>سلتك (${count()})</span><span>${plain(total().sum)}</span></a>`;
   $('#bar').className = low ? 'low' : ''; if ($('#bar').innerHTML !== h) $('#bar').innerHTML = h;
 }
 function tabs() {
   const r = route()[0], hide = ['item', 'gift', 'cart', 'shop', 'pay'].includes(r); $('#tabs').hidden = hide;
-  const cur = { track: 'home', privacy: 'me', wallet: 'me' }[r] || r;
+  const cur = { track: 'home', privacy: 'me', wallet: 'me', login: 'me' }[r] || r;
   $('#tabs').innerHTML = [['home', 'الرئيسية', 'home'], ['order', 'اطلب', 'order'], ['rewards', 'المكافآت', 'gift'], ['me', 'حسابي', 'me']].map(([h, n, i]) => `<a href="#${h}" ${cur === h ? 'aria-current="page"' : ''}>${ico(i)}${n}</a>`).join('');
 }
 function draw(quiet) {
@@ -246,6 +259,11 @@ const A = {
   async simpay(b) { await act({ do: 'simpay', id: +b.dataset.id }); if (order(b.dataset.id).how !== 'top') return go('track-' + b.dataset.id); go('wallet'); say('انشحنت محفظتك'); },
   async arrive(b) { await act({ do: 'arrive', id: +b.dataset.id }); draw(); },
   async cancel(b) { if (await ask(order(b.dataset.id)?.how === 'top' ? 'تلغي الشحن؟' : 'تلغي الطلب؟', order(b.dataset.id)?.how === 'top' ? 'ما ينسحب منك شي.' : order(b.dataset.id)?.paid ? 'يرجع لك المبلغ كامل.' : 'ما راح يتجهز طلبك.', 'نعم، ألغه')) { await act({ do: 'cancel', id: +b.dataset.id }); go('track-' + b.dataset.id); draw(); } },
+  tologin() { after = route()[0] === 'wallet' ? 'wallet' : 'me'; otp = null; go('login'); },
+  async code() { err = null; const tel = otp?.tel || L.f.phone; try { await act({ do: 'code', phone: tel }); otp = { tel: C.phone(tel), v: '' }; draw(); $('#otp')?.focus(); say('أرسلنا الرمز'); } catch (e) { fail(e); } },
+  retel() { otp = null; err = null; draw(); },
+  async login() { err = null; try { await act({ do: 'login', phone: otp.tel, code: otp.v }); L.f.phone = V.me.tel; if (!L.f.name) L.f.name = V.me.name; keep(); otp = null; const h = after; after = 'me'; go(h); say('سجلت دخولك'); } catch (e) { fail(e); $('#otp')?.focus(); } },
+  async logout() { if (!await ask('تسجل خروجك؟', 'حسابك يبقى محفوظ، وترجع له برقم جوالك.', 'تسجيل الخروج')) return; await act({ do: 'logout' }); L = { cart: L.cart.filter(l => !l.g), how: 'in', wait: 0, pay: 'later', f: {} }; keep(); uid = fresh(); V = null; await look(); go('me'); say('سجلت خروجك'); },
   async profile() { err = null; try { await act({ do: 'profile', name: L.f.name, phone: L.f.phone }); L.f.phone = V.me.phone; keep(); draw(); say('حفظنا بياناتك'); } catch (e) { fail(e); } },
   async topup() {
     if (busy || !amt) return; busy = true; bar();
@@ -269,7 +287,8 @@ document.addEventListener('click', async e => {
   const slow = f.constructor.name === 'AsyncFunction'; tapping = slow;
   try { await f(b, e); } catch (x) { say(text(x), true); if (!x.net) look(); } finally { tapping = false; }
 });
-document.addEventListener('input', e => { const t = e.target, d = t.dataset; if (route()[0] === 'shop') return; if (d.f) { L.f[d.f] = t.value; keep(); if (err?.k === d.f) { err = null; t.removeAttribute('aria-invalid'); $('#fe')?.remove(); } } if (d.o) { P.o[d.o] = C.options(item(P.id).o)[d.o].c[t.value].n; draw(); } if (d.f === 'addr' && L.f.lat != null) { delete L.f.lat; delete L.f.lng; keep(); late = true; } if (d.amt) { amt = +d.amt; draw(); } if (d.w) { L.wait = +d.w; keep(); } if (d.p) { L.pay = d.p; keep(); draw(); } });
+document.addEventListener('keydown', e => { const a = e.key === 'Enter' && e.target.dataset?.enter; if (a) { e.preventDefault(); $(`[data-a=${a}]`)?.click(); } });
+document.addEventListener('input', e => { const t = e.target, d = t.dataset; if (route()[0] === 'shop') return; if (t.id === 'otp' && otp) { otp.v = t.value; if (C.digits(t.value).length === 6) $('[data-a=login]').click(); return; } if (d.f) { L.f[d.f] = t.value; keep(); if (err?.k === d.f) { err = null; t.removeAttribute('aria-invalid'); $('#fe')?.remove(); } } if (d.o) { P.o[d.o] = C.options(item(P.id).o)[d.o].c[t.value].n; draw(); } if (d.f === 'addr' && L.f.lat != null) { delete L.f.lat; delete L.f.lng; keep(); late = true; } if (d.amt) { amt = +d.amt; draw(); } if (d.w) { L.wait = +d.w; keep(); } if (d.p) { L.pay = d.p; keep(); draw(); } });
 const flush = () => setTimeout(() => { if (late && !hold.down && route()[0] !== 'shop') { late = false; draw(true); } }, 150);
 document.addEventListener('focusout', flush);
 for (const n of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(n, () => { hold.down = n === 'pointerdown'; if (!hold.down) flush(); }, true);
