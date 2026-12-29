@@ -1,6 +1,6 @@
 'use strict';
 window.Swan = (() => {
-const CFG = window.SWAN || {}, demo = !!CFG.demo, C = window.Core, $ = s => document.querySelector(s);
+const CFG = window.SWAN || {}, demo = !!CFG.demo, C = window.Core, T = window.Lang, $ = s => document.querySelector(s);
 const N = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins : null;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const get = (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch { return d; } };
@@ -11,7 +11,7 @@ const ICON = {
   home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', order: '<path d="M6 8h11l-1.2 12H7.2zM5 8h13M8 5h7M17 11h1.5a2 2 0 0 1 0 5H16.400"/>',
   gift: '<path d="M12 4l2.300 5 5.200.6-3.900 3.600 1.100 5.300L12 15.800 7.300 18.500l1.100-5.300L4.500 9.600 9.700 9z"/>', me: '<circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/>',
   back: '<path d="M9 5l7 7-7 7"/>', plus: '<path d="M12 6v12M6 12h12"/>', minus: '<path d="M6 12h12"/>', go: '<path d="M15 5l-7 7 7 7"/>' };
-const ico = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+const ico = n => `<svg class="i-${n}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const HOW = { in: 'من المحل', car: 'لسيارتك', go: 'توصيل' };
 const ST = { wait: 'بانتظار الدفع', new: 'وصل طلبك للمحل', make: 'نجهز طلبك', ready: 'طلبك جاهز', road: 'طلبك في الطريق', done: 'تم التسليم', no: 'الطلب ملغي' };
 const address = () => esc(V.shop.addr), map = () => esc(V.shop.map || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('سوان قهوة ' + V.shop.addr));
@@ -43,7 +43,7 @@ async function call(who, a, key) {
     return { view: who === 'owner' ? C.board(st, now, role) : C.seen(st, C.who(st, uid)), id: r?.id, code };
   }
   let res, j;
-  try { res = await fetch(`${CFG.api || ''}/api/${who}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (who === 'owner' ? key : uid) }, body: JSON.stringify(a), signal: AbortSignal.timeout?.(20000) }); j = await res.json(); }
+  try { res = await fetch(`${CFG.api || ''}/api/${who}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (who === 'owner' ? key : uid) }, body: JSON.stringify(T.on() ? { ...a, lang: 'en' } : a), signal: AbortSignal.timeout?.(20000) }); j = await res.json(); }
   catch { const e = new Error('ما فيه اتصال، تأكد من الإنترنت وجرب مرة ثانية'); e.net = true; throw e; }
   if (!res.ok) { const e = new Error(j.error || 'صار خطأ، جرب مرة ثانية'); e.user = true; e.code = res.status; e.sent = j.sent; throw e; }
   return j;
@@ -54,7 +54,7 @@ const pic = i => i.img ? `<img src="${src(i.img)}" alt="" loading="lazy">` : `<s
 let acts = 0;
 async function act(a) { acts++; try { const r = await call('customer', a); take(r.view); return r; } finally { acts++; } }
 function take(v) {
-  const was = V; V = v; off = false;
+  const was = V; V = v; off = false; T.items(V.items);
   if (V.me.tel && !L.tel) { L.tel = 1; keep(); }
   if (L.tel && !V.me.tel) { L = { cart: L.cart.filter(l => !l.g), how: 'in', wait: 0, pay: 'later', f: {} }; keep(); }      // signed out elsewhere: this phone forgets the name and address too
   if (!demo) V.items = V.items.filter(C.sells);
@@ -69,17 +69,17 @@ function sent() { L.cart = []; delete L.key; delete L.tried; for (const k of ['n
 function news(o) {
   if (o.st === 'no' && o.by === 'me') return;
   say(`${ST[o.st]}، رقم ${o.id}`); N?.Haptics?.notification?.({ type: 'SUCCESS' }).catch(() => {});
-  N?.LocalNotifications?.schedule?.({ notifications: [{ id: o.id, title: 'سوان', body: `${ST[o.st]}، رقم ${o.id}` }] }).catch(() => {});
+  N?.LocalNotifications?.schedule?.({ notifications: [{ id: o.id, title: T.tr('سوان'), body: T.tr(`${ST[o.st]}، رقم ${o.id}`) }] }).catch(() => {});
 }
 let looks = 0, shownLook = 0;
-async function look() { const seen = acts, n = ++looks; try { const r = await call('customer', { do: route()[0] === 'track' && +route()[1] && (!V || V.orders.find(o => o.id === +route()[1])?.st === 'wait') ? 'check' : 'look', id: +route()[1] || undefined }); if (seen !== acts || n < shownLook) return; shownLook = n; take(r.view); draw(true); } catch (e) { if (e.user && V === null && route()[0] === 'track') return go('home'), look(); off = true; draw(true); if (!V) $('#app').innerHTML = `<div class="empty"><h1>ما قدرنا نفتح المنيو</h1><p class="soft">${esc(e.message)}</p><button class="btn" data-a="retry">جرب مرة ثانية</button></div>`; } }
+async function look() { const seen = acts, n = ++looks; try { const r = await call('customer', { do: route()[0] === 'track' && +route()[1] && (!V || V.orders.find(o => o.id === +route()[1])?.st === 'wait') ? 'check' : 'look', id: +route()[1] || undefined }); if (seen !== acts || n < shownLook) return; shownLook = n; take(r.view); draw(true); } catch (e) { if (e.user && V === null && route()[0] === 'track') return go('home'), look(); off = true; draw(true); if (!V) $('#app').innerHTML = T.html(`<div class="empty"><h1>ما قدرنا نفتح المنيو</h1><p class="soft">${esc(e.message)}</p><button class="btn" data-a="retry">جرب مرة ثانية</button></div>`); } }
 
 /* ---- small helpers ---- */
 const route = () => { const h = location.hash.slice(1) || 'home', i = h.indexOf('-'); return i < 0 ? [h] : [h.slice(0, i), h.slice(i + 1)]; };
 const staff = () => ['shop', 'cashier'].includes(route()[0]);
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-function say(t, bad) { const m = $('#msg'); say.at = Date.now(); m.textContent = t; m.className = bad ? 'bad' : ''; clearTimeout(say.t); say.t = setTimeout(() => m.textContent = '', bad ? 6000 : 2500); }
-function ask(title, text, yes) { const d = $('#ask'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.showModal(); return new Promise(r => { d.onclick = e => { const b = e.target.closest('button'); if (b) d.close(b.value); }; d.onclose = () => r(d.returnValue === 'yes'); }); }
+function say(t, bad) { const m = $('#msg'); say.at = Date.now(); m.textContent = T.tr(t); m.className = bad ? 'bad' : ''; clearTimeout(say.t); say.t = setTimeout(() => m.textContent = '', bad ? 6000 : 2500); }
+function ask(title, text, yes) { const d = $('#ask'); d.querySelector('h2').textContent = T.tr(title); d.querySelector('p').textContent = T.tr(text); d.querySelector('[value=yes]').textContent = T.tr(yes); d.returnValue = ''; d.showModal(); return new Promise(r => { d.onclick = e => { const b = e.target.closest('button'); if (b) d.close(b.value); }; d.onclose = () => r(d.returnValue === 'yes'); }); }
 const item = id => V.items.find(i => i.id === id), count = () => L.cart.reduce((a, l) => a + l.q, 0);
 const spent = () => L.cart.reduce((a, l) => a + (l.g ? l.r * l.q : 0), 0);
 function prune() {
@@ -116,7 +116,7 @@ const live = () => V.orders.filter(C.live);
 const S = {
   home() {
     const h = new Date().getHours(), n = (V.me.name || '').split(' ')[0], past = V.orders.find(o => o.st === 'done' && o.how !== 'top');
-    return `<div class="row"><img class="brand" src="img/logo.png" alt="سوان"><span class="status ${V.shop.open ? '' : 'off'}">${V.shop.open ? 'مفتوح الحين' : 'مقفل الحين'}</span></div>
+    return `<div class="row"><img class="brand" src="img/logo.png" alt="سوان"><span class="status ${V.shop.open ? '' : 'off'}" style="margin-inline-start:auto">${V.shop.open ? 'مفتوح الحين' : 'مقفل الحين'}</span>${T.button('data-a')}</div>
     <h1 style="margin-top:18px">${h >= 4 && h < 12 ? 'صباح الخير' : 'مساء الخير'}${n ? ' يا ' + esc(n) : ''}</h1>
     ${live().map(o => `<a class="now" href="#track-${o.id}"><div class="row"><h2>${ST[o.st]}</h2>${ico('go')}</div><span class="sm soft">${o.how === 'top' ? 'شحن المحفظة ' + plain(o.total) : `طلب رقم ${o.id}، ${HOW[o.how]}`}</span></a>`).join('')}
     ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<a class="pts" href="#rewards">${progress()}</a>
@@ -170,7 +170,7 @@ const S = {
     : o.st === 'wait' ? `<p class="soft" style="margin-bottom:18px">${o.again ? 'ما مشت عملية الدفع. جرب مرة ثانية أو ببطاقة غيرها.' : 'يوصل طلبك للمحل بعد الدفع.'}</p><button class="btn" data-a="topay" data-id="${o.id}">ادفع ${plain(o.total)}</button>`
     : `<ol class="steps">${f.map((s, k) => `<li class="${k <= at ? 'was' : ''} ${k === at ? 'is' : ''}" ${k === at ? 'aria-current="step"' : ''}>${names[s]}</li>`).join('')}</ol>`}
     ${o.how === 'car' && C.live(o) && o.st !== 'wait' ? o.here ? '<p class="warn"><b>المحل عرف إنك وصلت.</b> خلك في سيارتك.</p>' : `<button class="btn" data-a="arrive" data-id="${o.id}">وصلت</button><p class="sm soft" style="margin-top:8px">اضغطها إذا وقفت عند المحل.</p>` : ''}
-    <section><h2>${o.how === 'go' ? 'توصيل' : o.how === 'car' ? 'استلام من السيارة' : 'استلام من المحل'}</h2>${o.how === 'go' ? `<p>${esc(o.addr)}</p>` : `<p>${address()}</p><a class="link" href="${map()}" target="_blank" rel="noopener">الاتجاهات</a>`}${o.plate ? `<p>${esc(o.car)}، لوحة ${esc(o.plate)}</p>` : ''}${o.wait ? `<p>بعد ${o.wait} دقيقة من وقت الطلب</p>` : ''}</section>
+    <section><h2>${o.how === 'go' ? 'توصيل' : o.how === 'car' ? 'استلام من السيارة' : 'استلام من المحل'}</h2>${o.how === 'go' ? `<p>${esc(o.addr)}</p>` : `<p>${address()}</p><a class="link" href="${map()}" target="_blank" rel="noopener">الاتجاهات</a>`}${o.plate ? `<p>${esc(o.car)}، لوحة ${esc(T.on() ? C.platin(o.plate) : o.plate)}</p>` : ''}${o.wait ? `<p>بعد ${o.wait} دقيقة من وقت الطلب</p>` : ''}</section>
     <section class="sum">${o.lines.map(l => `<div><span>${l.q} × <bdi>${esc(l.n)}</bdi>${l.o.length ? `<br><span class="sm soft">${esc(l.o.join('، '))}</span>` : ''}</span><span>${l.g && !l.each ? 'مكافأة' : sar(C.money(l.each * l.q))}</span></div>`).join('')}${o.how === 'go' ? `<div><span>التوصيل</span><span>${sar(o.fee)}</span></div>` : ''}<div class="all"><span>المجموع</span><span>${sar(o.total)}</span></div><p class="sm soft">${o.pay === 'wallet' ? 'مدفوع من المحفظة' : o.paid ? 'مدفوع بالبطاقة' : o.pay === 'online' ? 'الدفع بالبطاقة' : 'الدفع عند الاستلام'}</p></section>
     ${V.shop.phone && C.live(o) ? `<a class="link" href="tel:${V.shop.phone}">اتصل بالمحل <span dir="ltr">&nbsp;${V.shop.phone}</span></a><br>` : ''}
     ${['wait', 'new'].includes(o.st) ? `<button class="link" data-a="cancel" data-id="${o.id}">ألغ الطلب</button>` : ''}`;
@@ -189,8 +189,8 @@ const S = {
   me() {
     const tel = V.me.tel, phone = tel ? `<p style="margin-top:16px">رقمك <bdi dir="ltr">${esc(tel)}</bdi> <button class="link" style="margin-inline-start:12px" data-a="logout">تسجيل الخروج</button></p>` : '';
     return `<h1>حسابي</h1>${!tel && V.shop.login ? `<div class="warn"><b>سجل دخولك برقم جوالك</b><p>تبقى طلباتك ونقاطك${purse() ? ' ورصيدك' : ''} لك، حتى لو غيرت جوالك.</p><button class="btn" style="margin-top:12px" data-a="tologin">سجل دخولك</button></div>` : ''}${phone}<section style="margin-top:12px"><label class="f"><span>الاسم</span><input id="f-name" data-f="name" value="${esc(L.f.name)}" autocomplete="name" maxlength="40"></label>${err?.k === 'name' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}${tel ? '' : `<label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"></label>${err?.k === 'phone' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}`}<button class="btn" style="margin-top:18px" data-a="profile">احفظ</button></section>
-    ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<section><h2>طلباتك</h2>${V.orders.some(o => o.how !== 'top') ? `<div class="list">${V.orders.filter(o => o.how !== 'top').map(o => `<a href="#track-${o.id}"><span>${esc(o.lines.map(l => l.n).join('، '))}<br><span class="sm soft">رقم ${o.id}، ${new Date(o.at).toLocaleDateString('ar-SA-u-nu-latn-ca-gregory', { day: 'numeric', month: 'long' })}، ${ST[o.st]}</span></span><span style="white-space:nowrap">${sar(o.total)}</span></a>`).join('')}</div>` : '<p class="soft">أول طلب لك بيظهر هنا.</p>'}</section>
-    <section class="list"><h2>المساعدة</h2>${V.shop.phone ? `<a href="tel:${V.shop.phone}"><span>اتصل بالمحل</span><span dir="ltr">${V.shop.phone}</span></a>` : ''}<a href="${map()}" target="_blank" rel="noopener"><span>موقع المحل</span><span class="sm soft">${address()}</span></a><a href="#privacy"><span>سياسة الخصوصية</span>${ico('go')}</a><button data-a="forget"><span style="color:var(--bad)">احذف حسابي وبياناتي</span></button></section>`;
+    ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<section><h2>طلباتك</h2>${V.orders.some(o => o.how !== 'top') ? `<div class="list">${V.orders.filter(o => o.how !== 'top').map(o => `<a href="#track-${o.id}"><span>${esc(o.lines.map(l => l.n).join('، '))}<br><span class="sm soft">رقم ${o.id}، ${new Date(o.at).toLocaleDateString(T.date(), { day: 'numeric', month: 'long' })}، ${ST[o.st]}</span></span><span style="white-space:nowrap">${sar(o.total)}</span></a>`).join('')}</div>` : '<p class="soft">أول طلب لك بيظهر هنا.</p>'}</section>
+    <section class="list"><h2>المساعدة</h2><div class="row"><span>اللغة</span>${T.button('data-a')}</div>${V.shop.phone ? `<a href="tel:${V.shop.phone}"><span>اتصل بالمحل</span><span dir="ltr">${V.shop.phone}</span></a>` : ''}<a href="${map()}" target="_blank" rel="noopener"><span>موقع المحل</span><span class="sm soft">${address()}</span></a><a href="#privacy"><span>سياسة الخصوصية</span>${ico('go')}</a><button data-a="forget"><span style="color:var(--bad)">احذف حسابي وبياناتي</span></button></section>`;
   },
   privacy() {
     return `${top('سياسة الخصوصية', 'me')}<div class="text"><p>نطلب منك اللي نحتاجه لتجهيز طلبك وبس.</p><h2>وش نحفظ؟</h2><p>اسمك وجوالك وطلباتك وأوقاتها وملاحظاتك عليها ونقاطك ورصيد محفظتك. ورقم لوحتك ونوع سيارتك إذا طلبت لسيارتك، وعنوانك وموقعك إذا أرفقته مع طلب توصيل. ورمز عشوائي يربط جهازك بحسابك. وإذا سجلت دخولك، نرسل لك رمز التحقق عن طريق شركة رسائل نصية، وما نعطيها إلا رقمك ونص الرسالة.</p><h2>ليش؟</h2><p>عشان نجهز الطلب ونسلمه لك ونحسب نقاطك ونتصل فيك إذا احتجنا. ما نبيع بياناتك وما نستخدمها للإعلانات.</p><h2>الدفع</h2><p>إذا دفعت بالبطاقة، تكتب بياناتها في صفحة شركة الدفع تاب، وما توصلنا ولا نحفظها. نرسل لتاب رقم الطلب والمبلغ واسمك ورقم جوالك، ونحفظ رقم عملية الدفع عشان نقدر نرجع لك المبلغ.</p><h2>الحذف</h2><p>تحذف حسابك من صفحة «حسابي» في أي وقت. نمسح رمز جهازك واسمك وجوالك وعنوانك وموقعك وسيارتك ولوحتها وملاحظاتك ونقاطك ورصيدك على طول. وتبقى أصناف الطلبات ومبالغها وأوقاتها ورقم عملية الدفع للحسابات، بدون بياناتك الشخصية.</p><h2>تواصل معنا</h2><p>${address()}${V.shop.phone ? `، <a href="tel:${V.shop.phone}" dir="ltr">${V.shop.phone}</a>` : ''}</p></div>`;
@@ -201,23 +201,23 @@ function bar() {
   if (r === 'item' || r === 'gift') { const i = item(id), g = r === 'gift'; low = true; if (i && P && !(g && !(i.r > 0 && C.sells(i)))) { const x = i.p ? C.price(V, [{ id, q: P.q, o: P.o, g }]) : 0; h = x ? `<button class="btn" data-a="add"><span>${g ? 'أضف المكافأة' : 'أضف للسلة'}</span><span>${g && !x.sum ? 'مجاناً' : plain(x.sum)}</span></button>` : '<button class="btn mid" disabled>ما ينطلب قبل يحدد المحل سعره</button>'; } }
   else if (r === 'cart' && L.cart.length) { const t = total(); low = true; const how = pay(t.all); shown = { all: t.all, pay: how }; h = `${err && !err.k ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}<button class="btn" data-a="send" ${busy || !V.shop.open || !how ? 'disabled' : ''}><span>${!V.shop.open ? 'المحل مقفل الحين' : busy ? 'نرسل طلبك' : !how ? 'اختر طريقة الدفع' : how === 'wallet' ? 'ادفع من المحفظة' : how === 'online' ? L.pay === 'online' ? 'ادفع بالبطاقة' : 'ادفع بـ ' + way().n : 'أرسل الطلب'}</span><span>${plain(t.all)}</span></button>`; }
   else if (['home', 'order', 'rewards'].includes(r) && L.cart.length) h = `<a class="btn" href="#cart"><span>سلتك (${count()})</span><span>${plain(total().sum)}</span></a>`;
-  $('#bar').className = low ? 'low' : ''; if ($('#bar').innerHTML !== h) $('#bar').innerHTML = h;
+  $('#bar').className = low ? 'low' : ''; h = T.html(h); if ($('#bar').innerHTML !== h) $('#bar').innerHTML = h;
 }
 function tabs() {
   const r = route()[0], hide = ['item', 'gift', 'cart', 'shop', 'cashier', 'pay'].includes(r); $('#tabs').hidden = hide;
   const cur = { track: 'home', privacy: 'me', wallet: 'me', login: 'me' }[r] || r;
-  $('#tabs').innerHTML = [['home', 'الرئيسية', 'home'], ['order', 'اطلب', 'order'], ['rewards', 'المكافآت', 'gift'], ['me', 'حسابي', 'me']].map(([h, n, i]) => `<a href="#${h}" ${cur === h ? 'aria-current="page"' : ''}>${ico(i)}${n}</a>`).join('');
+  $('#tabs').innerHTML = T.html([['home', 'الرئيسية', 'home'], ['order', 'اطلب', 'order'], ['rewards', 'المكافآت', 'gift'], ['me', 'حسابي', 'me']].map(([h, n, i]) => `<a href="#${h}" ${cur === h ? 'aria-current="page"' : ''}>${ico(i)}${n}</a>`).join(''));
 }
 function draw(quiet) {
   const [r, id] = route(), m = $('#app');
-  $('#off').hidden = !off || !V || staff();
-  if (demo) { const h = `<div><span>نسخة تجربة</span><span class="seg"><button data-a="to" data-v="home" aria-pressed="${!staff()}">الزبون</button><button data-a="to" data-v="cashier" aria-pressed="${r === 'cashier'}">الكاشير</button><button data-a="to" data-v="shop" aria-pressed="${r === 'shop'}">المالك</button></span></div>`; if ($('#trial').innerHTML !== h) $('#trial').innerHTML = h; }
+  T.page(); $('#off').hidden = !off || !V || staff();
+  if (demo) { const h = T.html(`<div><span>نسخة تجربة</span><span class="seg"><button data-a="to" data-v="home" aria-pressed="${!staff()}">الزبون</button><button data-a="to" data-v="cashier" aria-pressed="${r === 'cashier'}">الكاشير</button><button data-a="to" data-v="shop" aria-pressed="${r === 'shop'}">المالك</button></span></div>`); if ($('#trial').innerHTML !== h) $('#trial').innerHTML = h; }
   tabs(); m.classList.toggle('wide', staff());
-  if (staff() && window.Shop) { $('#bar').innerHTML = ''; $('#bar').className = ''; last = ''; return window.Shop.draw(id, quiet); }
+  if (staff() && window.Shop) { $('#bar').innerHTML = ''; $('#bar').className = ''; last = ''; document.title = T.tr('سوان'); return window.Shop.draw(id, quiet); }
   if (!V) return;
   if (quiet && (hold.down || /INPUT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.type !== 'radio')) { late = true; return; }
   prune(); if (!V.shop.delivery && L.how === 'go') L.how = 'in';
-  const h = (S[r] || S.home)(id), key = r + '-' + id;
+  const h = T.html((S[r] || S.home)(id)), key = r + '-' + id;
   if (h !== last || !m.firstChild) {
     const f = document.activeElement?.id, c = m.contains(document.activeElement) && document.activeElement.dataset?.a ? { ...document.activeElement.dataset } : null, y = scrollY, sx = [...m.querySelectorAll('.scroll')].map(e => e.scrollLeft);
     m.innerHTML = h; last = h;
@@ -227,7 +227,7 @@ function draw(quiet) {
     }
   }
   bar(); spy();
-  if (draw.key !== key) { draw.at = Date.now(); if (Date.now() - (say.at || 0) > 300) $('#msg').textContent = ''; const t = m.querySelector('h1'); document.title = r === 'home' || !t ? 'سوان' : t.textContent + '، سوان'; const first = draw.key === undefined; draw.key = key; scrollTo({ top: 0, behavior: 'instant' }); if (!first) m.focus({ preventScroll: true }); }
+  if (draw.key !== key) { draw.at = Date.now(); if (Date.now() - (say.at || 0) > 300) $('#msg').textContent = ''; const t = m.querySelector('h1'); document.title = r === 'home' || !t ? T.tr('سوان') : t.textContent + (T.on() ? ', Swan' : '، سوان'); const first = draw.key === undefined; draw.key = key; scrollTo({ top: 0, behavior: 'instant' }); if (!first) m.focus({ preventScroll: true }); }
 }
 function spy() { if (route()[0] !== 'order' || spy.hold > Date.now()) return; const b = [...document.querySelectorAll('.cats button')]; let k = 0; document.querySelectorAll('[data-cat]').forEach((s, i) => { if (s.getBoundingClientRect().top < 190) k = i; }); if (innerHeight + scrollY >= document.body.scrollHeight - 4) k = b.length - 1; mark(b, k); }
 function mark(b, k) { b.forEach((e, i) => { if ((e.getAttribute('aria-current') === 'true') === (i === k)) return; i === k ? e.setAttribute('aria-current', 'true') : e.removeAttribute('aria-current'); if (i === k) { const p = e.parentNode; p.scrollTo({ left: e.offsetLeft - p.clientWidth / 2 + e.offsetWidth / 2, behavior: 'instant' }); } }); }
@@ -242,7 +242,7 @@ async function openPay(id, url) {
   if (N?.Browser) await N.Browser.open({ url }); else location.href = url;
 }
 const A = {
-  retry: () => look(), to: b => go(b.dataset.v), back(b, e) { if (history.length > 1 && A.back.ok) { e.preventDefault(); history.back(); } },
+  retry: () => look(), lang() { T.flip(); draw(); $('#msg').textContent = ''; if (staff()) return; document.title = T.on() ? 'Swan' : 'سوان'; document.querySelector('[data-a=lang]')?.focus({ preventScroll: true }); }, to: b => go(b.dataset.v), back(b, e) { if (history.length > 1 && A.back.ok) { e.preventDefault(); history.back(); } },
   how(b) { L.how = b.dataset.v; err = null; keep(); draw(); },
   cat(b) { const k = +b.dataset.v; spy.hold = Date.now() + 700; mark([...document.querySelectorAll('.cats button')], k); $(`[data-cat="${k}"]`).scrollIntoView(); },
   quick(b) { const i = item(b.dataset.id); if (i.o) return go('item-' + i.id); add(i.id, 1, []); say(`أضفنا ${i.n}`); bar(); },
@@ -282,7 +282,7 @@ const A = {
   },
   async forget() { const bal = V.me.bal || 0; if (!await ask('نحذف حسابك؟', bal ? `في محفظتك ${plain(bal)} وبتروح مع الحساب. اصرفها قبل إذا تبيها. ونمسح بياناتك ونقاطك، وما نقدر نرجعها.` : 'نمسح بياناتك ونقاطك على طول، وما نقدر نرجعها.', 'احذف')) return; await act({ do: 'forget', lose: bal }); L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {} }; keep(); uid = fresh(); V = null; await look(); go('home'); say('حذفنا حسابك وبياناتك'); },
   async loc(b) {
-    b.disabled = true; b.textContent = 'نحدد موقعك';
+    b.disabled = true; b.textContent = T.tr('نحدد موقعك');
     try { const p = N?.Geolocation ? await N.Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000 }) : await new Promise((y, n) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(y, n, { enableHighAccuracy: true, timeout: 15000 }) : n()); L.f.lat = p.coords.latitude; L.f.lng = p.coords.longitude; keep(); say('أرفقنا موقعك'); }
     catch { say('ما قدرنا نحدد موقعك، اكتب العنوان ويكفي', true); }
     draw();
@@ -305,7 +305,7 @@ document.addEventListener('focusout', flush);
 for (const n of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(n, () => { hold.down = n === 'pointerdown'; if (!hold.down) flush(); }, true);
 addEventListener('scroll', spy, { passive: true });
 addEventListener('hashchange', () => { A.back.ok = true; err = null; if (route()[0] !== 'item') P = null; draw(); });
-addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && !staff()) look(); });
+addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-lang') { T.read(); return draw(); } if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && !staff()) look(); });
 let timer; const soon = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden && !staff()) await look(); soon(); }, off || V && live().length ? 5000 : 30000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !staff()) look(); });
 return {

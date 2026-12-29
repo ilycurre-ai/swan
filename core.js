@@ -31,6 +31,8 @@ function plate(n, l) {
   if (l.length !== 3 || [...l].some(c => !AR.includes(c))) bad('اكتب حروف اللوحة الثلاثة مثل: ا ب د');
   return n + ' ' + [...l].join(' ');
 }
+// The same letters as they are printed in Latin on the plate, read left to right.
+const platin = p => { const [n, ...l] = String(p).split(' '); return [n, ...l.reverse().map(c => LA[AR.indexOf(c)] || c)].join(' '); };
 // "الحرارة: حار، بارد +2" -> one group per line, first choice is the default.
 function options(t) {
   return String(t || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => {
@@ -95,7 +97,7 @@ function place(st, uid, a, now) {
   }
   const total = money(c.sum + fee);
   if (a.total !== total) bad('الأسعار تحدثت، راجع المجموع وأكد مرة ثانية');
-  o.wait = WHEN.includes(a.wait) ? a.wait : 0;
+  o.wait = WHEN.includes(a.wait) ? a.wait : 0; if (a.lang === 'en') o.lang = 'en';
   const online = a.pay === 'online' && total > 0, purse = a.pay === 'wallet' && total > 0;
   if (purse && !((u.bal || 0) >= total)) bad('رصيد محفظتك ما يكفي، اشحنها أو اختر طريقة ثانية');
   if (a.pay === 'online' && !s.online) bad('الدفع بالبطاقة متوقف الحين');
@@ -117,7 +119,7 @@ function topup(st, uid, a, now) {
   if (wait.length >= 3) bad('عندك شحن ما اكتمل، كمّله أو ألغه');
   if ((u.bal || 0) + held + a.amt > MAXBAL) bad(`أكثر رصيد تحمله المحفظة ${MAXBAL} ريال${held ? '، ونحسب معه طلباتك الشغالة' : ''}`);
   if ((u.bal || 0) + held + add(wait) + a.amt > MAXBAL) bad('عندك شحن ما اكتمل، كمّله أو ألغه');
-  const o = { id: ++st.seq, uid, key: str(a.key, 60), at: now, st: 'wait', how: 'top', pay: 'online', paid: false, wait: 0, lines: [], sum: a.amt, fee: 0, total: a.amt, earn: 0, cost: 0 };
+  const o = { id: ++st.seq, uid, key: str(a.key, 60), at: now, st: 'wait', how: 'top', pay: 'online', paid: false, wait: 0, lines: [], sum: a.amt, fee: 0, total: a.amt, earn: 0, cost: 0, ...(a.lang === 'en' && { lang: 'en' }) };
   st.orders.push(o); return o;
 }
 // A device orders as a guest under its own id. Signing in with a phone number points it at that number's account.
@@ -193,7 +195,7 @@ function owner(st, a, now) {
     let i = a.item?.id && st.items.find(y => y.id === a.item.id);
     if (a.item?.id && !i) bad('الصنف انحذف');
     const v = { ...i, ...a.item }, x = {                                  // an edit may send only what it changes
-      n: str(v.n, 40) || bad('اكتب اسم الصنف'), d: str(v.d, 120), c: str(v.c, 24) || bad('اكتب القسم'),
+      n: str(v.n, 40) || bad('اكتب اسم الصنف'), d: str(v.d, 120), en: str(v.en, 60), den: str(v.den, 160), c: str(v.c, 24) || bad('اكتب القسم'),
       p: str(v.p, 9) === '' ? 0 : num(v.p, 0, 9999, 'اكتب السعر رقم من 0 إلى 9999'),
       x: int(v.x || 0, 0, 9999, 'اكتب النقاط رقم صحيح من 0 إلى 9999'), r: int(v.r || 0, 0, 99999, 'اكتب نقاط الاستبدال رقم صحيح من 0 إلى 99999'),
       o: str(v.o, 400), on: !!v.on };
@@ -273,6 +275,6 @@ function seed() {
       I('box', 'بوكس القهوة', 'بوكس قهوة', 'قهوة مختصة للاجتماعات والضيافة', 39, 39, 0),
     ] };
 }
-root.Core = { may, customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO, TOPS, who, signin, signout, digits };
+root.Core = { platin, may, customer, owner, seen, board, seed, price, options, sells, live, paid, cancel, FLOW, WHEN, money, phone, plate, user, choose, UNDO, TOPS, who, signin, signout, digits };
 if (typeof module === 'object') module.exports = root.Core;
 })(typeof window === 'object' ? window : globalThis);
