@@ -4,6 +4,8 @@ const CFG = window.SWAN || {}, demo = !!CFG.demo, C = window.Core, T = window.La
 const N = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins : null;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const get = (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch { return d; } };
+const skin = () => { const v = get('swan-look'); return window.Look(v === 'dark' || v === 'light' ? v : 'auto'); };
+skin();
 const put = (k, v) => { try { localStorage[k] = JSON.stringify(v); return true; } catch { return false; } };
 const sar = n => `<span class="num">${n}</span> ريال`, plain = n => `${n} ريال`;
 const pts = n => n === 1 ? 'نقطة وحدة' : n === 2 ? 'نقطتين' : n % 100 > 2 && n % 100 < 11 ? `${n} نقاط` : `${n} نقطة`;
@@ -49,7 +51,7 @@ async function call(who, a, key) {
   return j;
 }
 const src = u => esc(u.startsWith('/') ? (CFG.api || '') + u : u);
-const pic = i => i.img ? `<img src="${src(i.img)}" alt="" loading="lazy">` : `<span class="none">${ico('order')}</span>`;
+const pic = (i, now) => i.img ? `<img src="${src(i.img)}" alt="" ${now ? 'fetchpriority="low"' : 'loading="lazy"'}>` : `<span class="none">${ico('order')}</span>`;
 // An answer to a refresh that began before the customer's own action is old news.
 let acts = 0;
 async function act(a) { acts++; try { const r = await call('customer', a); take(r.view); return r; } finally { acts++; } }
@@ -95,7 +97,7 @@ const shut = () => V.shop.open ? '' : `<p class="warn"><b>المحل مقفل ا
 
 /* ---- screens ---- */
 const top = (t, to) => `<div class="top"><a class="back" href="#${to}" aria-label="رجوع">${ico('back')}</a><h1>${t}</h1></div>`;
-const tile = i => `<div class="item"><a href="#item-${esc(i.id)}"><span class="pic" data-pic="${esc(i.id)}">${pic(i)}</span><span class="n">${esc(i.n)}</span><span class="p">${i.p ? sar(i.p) : 'السعر ينضاف قريب'}</span></a>${i.p ? `<button class="plus" data-a="quick" data-id="${esc(i.id)}" aria-label="أضف ${esc(i.n)}">${ico('plus')}</button>` : ''}</div>`;
+const tile = (i, now) => `<div class="item"><a href="#item-${esc(i.id)}"><span class="pic" data-pic="${esc(i.id)}">${pic(i, now)}</span><span class="n">${esc(i.n)}</span><span class="p">${i.p ? sar(i.p) : 'السعر ينضاف قريب'}</span></a>${i.p ? `<button class="plus" data-a="quick" data-id="${esc(i.id)}" aria-label="أضف ${esc(i.n)}">${ico('plus')}</button>` : ''}</div>`;
 const cats = () => [...new Set(V.items.map(i => i.c))];
 const gifts = () => V.items.filter(i => C.sells(i) && i.r > 0).sort((a, b) => a.r - b.r);
 function progress() {
@@ -122,12 +124,12 @@ const S = {
     ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<a class="pts" href="#rewards">${progress()}</a>
     <a class="hero" href="#order"><img src="${src(V.shop.hero)}" alt=""><div><h2>${T.own(V.shop.title)}</h2><p>${T.own(V.shop.sub)}</p><span class="btn">اطلب الآن</span></div></a>
     ${past ? `<section><h2>اطلبها مرة ثانية</h2><div class="row"><span>${esc(past.lines.map(l => l.n).join('، '))}</span><button class="btn small" data-a="again" data-id="${past.id}">أعد الطلب</button></div></section>` : ''}
-    ${cats().slice(0, 4).map(c => `<section><h2>${esc(c)}</h2><div class="scroll">${V.items.filter(i => i.c === c).sort((a, b) => !!b.p - !!a.p).map(tile).join('')}</div></section>`).join('')}
+    ${cats().slice(0, 4).map(c => `<section><h2>${esc(c)}</h2><div class="scroll">${V.items.filter(i => i.c === c).sort((a, b) => !!b.p - !!a.p).map(i => tile(i, true)).join('')}</div></section>`).join('')}
     <section class="place"><img src="${src(V.shop.photo)}" alt="واجهة المحل" loading="lazy"><h2>سوان</h2><p class="soft">${address()}</p>${V.shop.hours ? `<p class="soft">${T.own(V.shop.hours)}</p>` : ''}<a class="link" href="${map()}" target="_blank" rel="noopener">الاتجاهات</a></section>`;
   },
   order() {
     return `<h1 style="margin-bottom:16px">وش مشتهي؟</h1>${shut()}${how()}<div class="cats" role="group" aria-label="أقسام المنيو">${cats().map((c, k) => `<button data-a="cat" data-v="${k}" ${k ? '' : 'aria-current="true"'}>${esc(c)}</button>`).join('')}</div>
-    ${cats().map((c, k) => `<section data-cat="${k}" style="margin-top:24px"><h2>${esc(c)}</h2><div class="grid">${V.items.filter(i => i.c === c).sort((a, b) => !!b.p - !!a.p).map(tile).join('')}</div></section>`).join('')}`;
+    ${cats().map((c, k) => `<section data-cat="${k}" style="margin-top:24px"><h2>${esc(c)}</h2><div class="grid">${V.items.filter(i => i.c === c).sort((a, b) => !!b.p - !!a.p).map(i => tile(i)).join('')}</div></section>`).join('')}`;
   },
   gift: id => S.item(id, true),
   item(id, g) {
@@ -190,7 +192,7 @@ const S = {
     const tel = V.me.tel, phone = tel ? `<p style="margin-top:16px">رقمك <bdi dir="ltr">${esc(tel)}</bdi> <button class="link" style="margin-inline-start:12px" data-a="logout">تسجيل الخروج</button></p>` : '';
     return `<h1>حسابي</h1>${!tel && V.shop.login ? `<div class="warn"><b>سجل دخولك برقم جوالك</b><p>تبقى طلباتك ونقاطك${purse() ? ' ورصيدك' : ''} لك، حتى لو غيرت جوالك.</p><button class="btn" style="margin-top:12px" data-a="tologin">سجل دخولك</button></div>` : ''}${phone}<section style="margin-top:12px"><label class="f"><span>الاسم</span><input id="f-name" data-f="name" value="${esc(L.f.name)}" autocomplete="name" maxlength="40"></label>${err?.k === 'name' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}${tel ? '' : `<label class="f"><span>رقم الجوال</span><input id="f-phone" data-f="phone" value="${esc(L.f.phone)}" type="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="05xxxxxxxx" maxlength="20"></label>${err?.k === 'phone' ? `<p class="err" role="alert">${esc(err.t)}</p>` : ''}`}<button class="btn" style="margin-top:18px" data-a="profile">احفظ</button></section>
     ${purse() ? `<a class="purse" href="#wallet"><span>محفظتك</span><b>${sar(V.me.bal || 0)}</b>${ico('go')}</a>` : ''}<section><h2>طلباتك</h2>${V.orders.some(o => o.how !== 'top') ? `<div class="list">${V.orders.filter(o => o.how !== 'top').map(o => `<a href="#track-${o.id}"><span>${esc(o.lines.map(l => l.n).join('، '))}<br><span class="sm soft">رقم ${o.id}، ${new Date(o.at).toLocaleDateString(T.date(), { day: 'numeric', month: 'long' })}، ${ST[o.st]}</span></span><span style="white-space:nowrap">${sar(o.total)}</span></a>`).join('')}</div>` : '<p class="soft">أول طلب لك بيظهر هنا.</p>'}</section>
-    <section class="list"><h2>المساعدة</h2><div class="row"><span>اللغة</span>${T.button('data-a')}</div>${V.shop.phone ? `<a href="tel:${V.shop.phone}"><span>اتصل بالمحل</span><span dir="ltr">${V.shop.phone}</span></a>` : ''}<a href="${map()}" target="_blank" rel="noopener"><span>موقع المحل</span><span class="sm soft">${address()}</span></a><a href="#privacy"><span>سياسة الخصوصية</span>${ico('go')}</a><button data-a="forget"><span style="color:var(--bad)">احذف حسابي وبياناتي</span></button></section>`;
+    <section class="list"><h2>المساعدة</h2><div class="row"><span>اللغة</span>${T.button('data-a')}</div><div role="group" aria-label="المظهر"><span>المظهر</span><div class="seg looks">${[['auto', 'حسب الجوال'], ['light', 'فاتح'], ['dark', 'ليلي']].map(([k, n]) => `<button data-a="look" data-v="${k}" aria-pressed="${window.Look() === k}">${n}</button>`).join('')}</div></div>${V.shop.phone ? `<a href="tel:${V.shop.phone}"><span>اتصل بالمحل</span><span dir="ltr">${V.shop.phone}</span></a>` : ''}<a href="${map()}" target="_blank" rel="noopener"><span>موقع المحل</span><span class="sm soft">${address()}</span></a><a href="#privacy"><span>سياسة الخصوصية</span>${ico('go')}</a><button data-a="forget"><span style="color:var(--bad)">احذف حسابي وبياناتي</span></button></section>`;
   },
   privacy() {
     return `${top('سياسة الخصوصية', 'me')}<div class="text"><p>نطلب منك اللي نحتاجه لتجهيز طلبك وبس.</p><h2>وش نحفظ؟</h2><p>اسمك وجوالك وطلباتك وأوقاتها وملاحظاتك عليها ونقاطك ورصيد محفظتك. ورقم لوحتك ونوع سيارتك إذا طلبت لسيارتك، وعنوانك وموقعك إذا أرفقته مع طلب توصيل. ورمز عشوائي يربط جهازك بحسابك. وإذا سجلت دخولك، نرسل لك رمز التحقق عن طريق شركة رسائل نصية، وما نعطيها إلا رقمك ونص الرسالة.</p><h2>ليش؟</h2><p>عشان نجهز الطلب ونسلمه لك ونحسب نقاطك ونتصل فيك إذا احتجنا. ما نبيع بياناتك وما نستخدمها للإعلانات.</p><h2>الدفع</h2><p>إذا دفعت بالبطاقة، تكتب بياناتها في صفحة شركة الدفع تاب، وما توصلنا ولا نحفظها. نرسل لتاب رقم الطلب والمبلغ واسمك ورقم جوالك، ونحفظ رقم عملية الدفع عشان نقدر نرجع لك المبلغ.</p><h2>الحذف</h2><p>تحذف حسابك من صفحة «حسابي» في أي وقت. نمسح رمز جهازك واسمك وجوالك وعنوانك وموقعك وسيارتك ولوحتها وملاحظاتك ونقاطك ورصيدك على طول. وتبقى أصناف الطلبات ومبالغها وأوقاتها ورقم عملية الدفع للحسابات، بدون بياناتك الشخصية.</p><h2>تواصل معنا</h2><p>${address()}${V.shop.phone ? `، <a href="tel:${V.shop.phone}" dir="ltr">${V.shop.phone}</a>` : ''}</p></div>`;
@@ -218,7 +220,7 @@ function draw(quiet) {
   tabs(); m.classList.toggle('wide', staff());
   if (staff() && window.Shop) { $('#bar').innerHTML = ''; $('#bar').className = ''; last = ''; document.title = T.tr('سوان'); return window.Shop.draw(id, quiet); }
   if (!V) return;
-  if (quiet && (hold.down || /INPUT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.type !== 'radio')) { late = true; return; }
+  if (quiet && (hold.down || hold.touch || hold.row || /INPUT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.type !== 'radio')) { late = true; return; }
   prune(); if (!V.shop.delivery && L.how === 'go') L.how = 'in';
   const h = T.html((S[r] || S.home)(id)), key = r + '-' + id;
   if (h !== last || !m.firstChild) {
@@ -280,7 +282,7 @@ async function openPay(id, url) {
   if (N?.Browser) await N.Browser.open({ url }); else { put('swan-pay', id); location.href = url; }
 }
 const A = {
-  retry: () => look(), lang() { T.flip(); draw(); $('#msg').textContent = ''; if (staff()) return; document.title = T.on() ? 'Swan' : 'سوان'; document.querySelector('[data-a=lang]')?.focus({ preventScroll: true }); }, to: b => go(b.dataset.v), back(b, e) { if (history.length > 1 && A.back.ok) { e.preventDefault(); history.back(); } },
+  retry: () => look(), look(b) { put('swan-look', b.dataset.v); window.Look(b.dataset.v); draw(); }, lang() { T.flip(); draw(); $('#msg').textContent = ''; if (staff()) return; document.title = T.on() ? 'Swan' : 'سوان'; document.querySelector('[data-a=lang]')?.focus({ preventScroll: true }); }, to: b => go(b.dataset.v), back(b, e) { if (history.length > 1 && A.back.ok) { e.preventDefault(); history.back(); } },
   how(b) { L.how = b.dataset.v; err = null; keep(); draw(); if (!calm.matches) $('#app').animate?.([{ opacity: .5 }, { opacity: 1 }], 250); },
   cat(b) { const k = +b.dataset.v; spy.hold = Date.now() + 700; mark([...document.querySelectorAll('#app .cats button')], k); $(`#app [data-cat="${k}"]`).scrollIntoView(); },
   quick(b) { const i = item(b.dataset.id); if (i.o) return go('item-' + i.id); add(i.id, 1, []); say(`أضفنا ${i.n}`); bar(); },
@@ -338,14 +340,19 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('keydown', e => { const a = e.key === 'Enter' && e.target.dataset?.enter; if (a) { e.preventDefault(); $(`[data-a=${a}]`)?.click(); } });
 document.addEventListener('input', e => { const t = e.target, d = t.dataset; if (staff()) return; if (t.id === 'otp' && otp) { otp.v = t.value; if (C.digits(t.value).length === 6) $('[data-a=login]').click(); return; } if (d.f) { L.f[d.f] = t.value; keep(); if (err?.k === d.f) { err = null; t.removeAttribute('aria-invalid'); $('#fe')?.remove(); } } if (d.o) { P.o[d.o] = C.options(item(P.id).o)[d.o].c[t.value].n; draw(); } if (d.f === 'addr' && L.f.lat != null) { delete L.f.lat; delete L.f.lng; keep(); late = true; } if (d.amt) { amt = +d.amt; draw(); } if (d.w) { L.wait = +d.w; keep(); } if (d.p) { L.pay = d.p; keep(); draw(); } });
-const flush = () => setTimeout(() => { if (late && !hold.down && !staff()) { late = false; draw(true); } }, 150);
+const flush = () => setTimeout(() => { if (late && !hold.down && !hold.touch && !hold.row && !staff()) { late = false; draw(true); } }, 150);
 document.addEventListener('focusout', flush);
 for (const n of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(n, () => { hold.down = n === 'pointerdown'; if (!hold.down) flush(); }, true);
+// A refresh in the middle of a swipe would stop the row dead, so it waits until the finger is up and the row has settled.
+// The end is heard on the touched element itself: if a redraw removed it, the event no longer reaches the document.
+const lift = e => { hold.touch = e.touches.length; if (!hold.touch) flush(); };
+document.addEventListener('touchstart', e => { hold.touch = e.touches.length; for (const n of ['touchend', 'touchcancel']) e.target.addEventListener(n, lift, { passive: true }); }, { capture: true, passive: true });
+let rest; document.addEventListener('scroll', e => { if (!e.target.classList?.contains('scroll')) return; hold.row = true; clearTimeout(rest); rest = setTimeout(() => { hold.row = false; flush(); }, 200); }, { capture: true, passive: true });
 addEventListener('scroll', spy, { passive: true });
 addEventListener('hashchange', () => { history.scrollRestoration = 'manual'; A.back.ok = true; err = null; if (route()[0] !== 'item') P = null; move(); });
 history.scrollRestoration = 'manual';          // Safari keeps this for each page of the history, so it is set again on every change
 addEventListener('popstate', e => { swiped = !!e.hasUAVisualTransition; });          // the phone's own back swipe already moved the page
-addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-lang') { T.read(); return draw(); } if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && !staff()) look(); });
+addEventListener('storage', e => { if (e.key === 'swan-id') return location.reload(); if (e.key === 'swan-look') { skin(); return draw(); } if (e.key === 'swan-lang') { T.read(); return draw(); } if (e.key === 'swan-cart') { L = { cart: [], how: 'in', wait: 0, pay: 'later', f: {}, ...get('swan-cart', {}) }; draw(); } if (demo && e.key === DB && !staff()) look(); });
 let timer; const soon = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.hidden && !staff()) await look(); soon(); }, off || V && live().length ? 5000 : 30000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !staff()) look(); });
 return {

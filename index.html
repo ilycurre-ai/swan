@@ -7,6 +7,23 @@
 <title>سوان</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
+<script>
+// Before the first paint, so a dark phone never flashes white. app.js then passes the customer's own choice: light, dark or auto.
+// Do not read localStorage here: read this early, Chromium sometimes missed what another tab had just saved.
+(function () {
+  var q = matchMedia('(prefers-color-scheme:dark)'), v = 'auto';
+  window.Look = function (pick) {
+    if (pick) v = pick;
+    var d = v === 'dark' || v === 'auto' && q.matches;
+    document.documentElement.dataset.look = d ? 'dark' : 'light';
+    document.querySelector('meta[name=theme-color]').content = d ? '#11121e' : '#ffffff';
+    try { window.Capacitor.Plugins.SystemBars.setStyle({ style: d ? 'DARK' : 'LIGHT' }).catch(function () {}); } catch (e) {}          // clock and battery in the installed app
+    return v;
+  };
+  if (q.addEventListener) q.addEventListener('change', function () { window.Look(); });
+  window.Look();
+})();
+</script>
 <link rel="icon" href="img/icon.png">
 <link rel="apple-touch-icon" href="img/icon.png">
 <link rel="stylesheet" href="style.css">
